@@ -877,7 +877,7 @@
         ${isNew ? '<div class="field full"><label for="c-first">First note (optional)</label><textarea id="c-first" name="first"></textarea></div>' : ''}
       </form>
       <div class="actions"><button class="primary" id="saveContact">${isNew ? 'Create contact' : 'Save changes'}</button></div>
-      ${isNew ? '' : `${reachButtons(c) ? `<div class="actions reach">${reachButtons(c)}</div>${composeBox(c)}` : ''}<h3>Notes</h3>${noteList(c.log)}<div class="note-add"><input id="cNoteText" placeholder="Add a note" aria-label="Add a note"><button class="secondary" id="cAddNote">Add</button></div><h3>Deals</h3><ul class="list">${related.map(x => `<li class="row" data-deal="${x.id}"><div class="row-main"><div class="row-title">${esc(x.title)}</div><div class="row-sub num">${money(x.value)}</div></div><div class="row-meta">${x.archived ? '<span class="pill">Archived</span>' : stagePill(x.stage)}</div></li>`).join('') || '<li class="empty">No deals yet.</li>'}</ul>`}
+      ${isNew ? '' : `${reachButtons(c) ? `<div class="actions reach">${reachButtons(c)}</div>${composeBox(c)}` : ''}<h3>Notes</h3>${noteList(c.log)}<div class="note-add"><input id="cNoteText" placeholder="Add a note" aria-label="Add a note"><button class="secondary" id="cAddNote">Add</button></div><h3>Attachments</h3><div id="cAttachList"><p class="empty">Loading files...</p></div><div class="note-add"><input type="file" id="cAttachFile" aria-label="Choose a file to attach"><button class="secondary" id="cAttachAdd">Attach file</button></div><h3>Deals</h3><ul class="list">${related.map(x => `<li class="row" data-deal="${x.id}"><div class="row-main"><div class="row-title">${esc(x.title)}</div><div class="row-sub num">${money(x.value)}</div></div><div class="row-meta">${x.archived ? '<span class="pill">Archived</span>' : stagePill(x.stage)}</div></li>`).join('') || '<li class="empty">No deals yet.</li>'}</ul>`}
     `, isNew ? {} : { contact: c.id });
     $('#saveContact').onclick = async e => {
       const f = new FormData($('#contactForm'));
@@ -896,7 +896,35 @@
       if (c.email) wireCompose(null, c, () => openContact(c.id));
       $('#cAddNote').onclick = addC;
       $('#cNoteText').onkeydown = e => { if (e.key === 'Enter') addC(); };
+      wireAttachments(c);
     }
+  }
+
+  // ---------- Contact attachments ----------
+  // Files live in the private attachments bucket under <companyId>/contact-<id>/; rows in public.attachments say what belongs to whom.
+  function wireAttachments(c) {
+    const list = $('#cAttachList'); if (!list) return;
+    const human = n => n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : n > 1024 ? Math.round(n / 1024) + ' KB' : n + ' B';
+    const draw = rows => {
+      list.innerHTML = rows.length ? `<ul class="list">${rows.map(r => `<li class="row"><div class="row-main"><div class="row-title">${esc(r.name)}</div><div class="row-sub num">${human(r.size || 0)}</div></div><div class="row-meta"><button class="secondary" data-att-open="${r.id}">Open</button> <button class="secondary" data-att-del="${r.id}">Remove</button></div></li>`).join('')}</ul>` : '<p class="empty">No files attached yet.</p>';
+      list.querySelectorAll('[data-att-open]').forEach(b => b.onclick = async () => { const r = rows.find(k => k.id === +b.dataset.attOpen); const { data, error } = await sb.storage.from('attachments').createSignedUrl(r.path, 3600); if (error) return failed(error); window.open(data.signedUrl, '_blank'); });
+      list.querySelectorAll('[data-att-del]').forEach(b => b.onclick = async () => { const r = rows.find(k => k.id === +b.dataset.attDel); if (!confirm('Remove ' + r.name + '?')) return; const { error } = await sb.storage.from('attachments').remove([r.path]); if (error) return failed(error); const d = await sb.from('attachments').delete().eq('id', r.id); if (d.error) return failed(d.error); toast('File removed'); load(); });
+    };
+    const load = async () => { if (!LIVE) { draw([]); return; } const { data, error } = await sb.from('attachments').select('*').eq('contact_id', c.id).order('created_at'); if (error) { list.innerHTML = '<p class="empty">Files could not be loaded.</p>'; return; } draw(data || []); };
+    load();
+    const btn = $('#cAttachAdd'); if (btn) btn.onclick = async () => {
+      const f = $('#cAttachFile').files[0]; if (!f) { toast('Choose a file first'); return; }
+      if (!LIVE || !companyId) { toast('Not connected'); return; }
+      btn.disabled = true;
+      const safe = f.name.replace(/[^\w.\-]+/g, '_');
+      const path = `${companyId}/contact-${c.id}/${Date.now()}-${safe}`;
+      const up = await sb.storage.from('attachments').upload(path, f, { contentType: f.type || 'application/octet-stream' });
+      if (up.error) { btn.disabled = false; return failed(up.error); }
+      const ins = await sb.from('attachments').insert({ company_id: companyId, contact_id: c.id, path, name: f.name, size: f.size, mime: f.type || '', created_by: myEmail });
+      btn.disabled = false;
+      if (ins.error) return failed(ins.error);
+      toast('File attached'); load();
+    };
   }
 
   // ---------- Invoices ----------
