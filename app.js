@@ -1246,7 +1246,8 @@
   async function startLive(session) {
     const email = (session.user.email || '').toLowerCase();
     const [m, co] = await Promise.all([sb.from('members').select('company_id,email,name,is_owner,signature,signature_html'), sb.from('companies').select('id,name').order('id')]);
-    const mine = !m.error && !co.error ? m.data.filter(r => r.email.toLowerCase() === email) : [];
+    if (m.error || co.error) { $('#gate').hidden = false; gateMsg('Signed in, but your team list could not be loaded. Check your connection and reload to try again.'); return; }
+    const mine = m.data.filter(r => r.email.toLowerCase() === email);
     if (!mine.length) { await sb.auth.signOut(); $('#gate').hidden = false; gateMsg('This email is not on any company team list. Ask Zoltan to add you.'); return; }
     members = m.data; myEmail = email; mySig = mine[0].signature || ''; mySigHtml = mine[0].signature_html ? cleanHtml(mine[0].signature_html) : '';
     myCompanies = co.data.filter(c => mine.some(r => r.company_id === c.id));
@@ -1321,7 +1322,8 @@
     try {
       if (window.supabase) {
         // On the team link (GitHub Pages) the browser keeps the sign-in until Sign out; in the preview it lives in memory only.
-        const keep = /\.github\.io$/.test(location.hostname);
+        let keep = /\.github\.io$/.test(location.hostname);
+        if (!keep) { try { localStorage.setItem('__fv_probe', '1'); localStorage.removeItem('__fv_probe'); keep = true; } catch (e) { keep = false; } }
         const recovery = /type=recovery/.test(location.hash);
         sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { ...(keep ? {} : { storage: store }), persistSession: true, autoRefreshToken: true, detectSessionInUrl: recovery } });
         const { data } = await sb.auth.getSession();
