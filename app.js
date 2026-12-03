@@ -546,8 +546,8 @@
 
   function render() {
     document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('active', b.dataset.view === view));
-    $('#viewTitle').textContent = { today: 'Today', pipeline: 'Pipeline', contacts: 'Contacts', assistant: 'Sales Assistant', reports: 'Reports', calendar: 'Calendar', invoices: 'Invoices', alertforms: 'Alert Forms' }[view];
-    ({ today: renderToday, pipeline: renderPipeline, contacts: renderContacts, assistant: renderAssistant, reports: renderReports, calendar: renderCalendar, invoices: renderInvoices, alertforms: renderAlertForms })[view]();
+    $('#viewTitle').textContent = { today: 'Today', pipeline: 'Pipeline', contacts: 'Contacts', assistant: 'Sales Assistant', reports: 'Reports', calendar: 'Calendar', invoices: 'Invoices', alertforms: 'Alert Forms', startupforms: 'Start-Up Forms' }[view];
+    ({ today: renderToday, pipeline: renderPipeline, contacts: renderContacts, assistant: renderAssistant, reports: renderReports, calendar: renderCalendar, invoices: renderInvoices, alertforms: renderAlertForms, startupforms: renderStartUpForms })[view]();
   }
 
   // ---------- Alert setup forms ----------
@@ -595,13 +595,151 @@
       <div class="field full"><select id="afContact"><option value="">Not matched</option>${contacts.map(k => `<option value="${k.id}" ${k.id === s.contact_id ? 'selected' : ''}>${esc(k.company)} — ${esc(k.name)}</option>`).join('')}</select></div>
       <h3>Status</h3>
       <div class="field full"><select id="afStatus">${Object.entries(AF_STATUS).map(([k, label]) => `<option value="${k}" ${k === s.status ? 'selected' : ''}>${label}</option>`).join('')}</select></div>
-      <div class="actions"><button class="primary" id="afSave">Save</button></div>
+      <div class="actions"><button class="primary" id="afSave">Save</button> <button class="secondary" id="afPdf">Download PDF</button></div>
     `);
     $('#afSave').onclick = async e => {
       const vals = { contact_id: $('#afContact').value ? +$('#afContact').value : null, status: $('#afStatus').value };
       if (LIVE) { e.target.disabled = true; const { error } = await sb.from('alert_setup_submissions').update(vals).eq('id', s.id); if (error) { e.target.disabled = false; return failed(error); } }
       Object.assign(s, vals); toast('Saved'); closeDrawer(); renderAlertForms();
     };
+    $('#afPdf').onclick = () => printFormPdf('AI Monitoring Alert Setup', s, alertPdfHtml(s));
+  }
+
+  // ---------- Start-up forms ----------
+  // Answers from the public Start-Up Form land in startup_form_submissions.
+  // Same shape as the alert forms: an inbox list, a readable answers view,
+  // match to a contact, and a status.
+  let startUpForms = [], startUpFormsLoaded = false;
+  async function loadStartUpForms() {
+    if (!LIVE) { startUpForms = []; startUpFormsLoaded = true; return; }
+    const { data, error } = await sb.from('startup_form_submissions').select('*').order('created_at', { ascending: false });
+    if (error) { toast('Could not load start-up forms'); return; }
+    startUpForms = data || []; startUpFormsLoaded = true;
+  }
+  function renderStartUpForms() {
+    const v = $('#view');
+    if (!startUpFormsLoaded) { v.innerHTML = '<p class="empty">Loading start-up forms...</p>'; loadStartUpForms().then(() => { if (view === 'startupforms') renderStartUpForms(); }); return; }
+    const rows = startUpForms.map(s => {
+      const c = contacts.find(k => k.id === s.contact_id);
+      return `<li class="row" data-sf="${s.id}"><div class="row-main"><div class="row-title">${esc(s.property_name || 'Untitled property')}</div><div class="row-sub">${esc(s.contact_name || '')}${c ? ` · matched to ${esc(c.company)}` : ' · not matched yet'} · ${fmtWhen(s.created_at)}</div></div><div class="row-meta"><span class="pill">${AF_STATUS[s.status] || 'New'}</span></div></li>`;
+    }).join('');
+    v.innerHTML = `<div class="panel"><div class="panel-head"><h2>Start-up forms</h2><span class="count">${startUpForms.length}</span></div>
+      <ul class="list">${rows || '<li class="empty">No forms yet. Send a client their start-up form link from their contact page.</li>'}</ul></div>`;
+    v.querySelectorAll('[data-sf]').forEach(li => li.onclick = () => openStartUpForm(li.dataset.sf));
+  }
+  function startUpAnswersHtml(s) {
+    const yn = x => x === 'yes' ? 'Yes' : x === 'no' ? 'No' : x === 'not_sure' ? 'Not sure' : (x || '');
+    const guards = s.guards === '24_7' ? '24 hours a day' : s.guards === 'some_hours' ? 'Certain hours' : s.guards === 'none' ? 'None' : (s.guards || '');
+    const row = (label, val) => val ? `<h3>${esc(label)}</h3><div class="static">${esc(val)}</div>` : '';
+    return row('Property', [s.property_name, s.property_address].filter(Boolean).join(' · '))
+      + row('Type of property', s.property_type)
+      + row('Managed by', s.manager_company)
+      + row('Contact', [s.contact_name, s.contact_title].filter(Boolean).join(' · ') + (s.contact_phone ? ` · ${fmtPhone(s.contact_phone)}` : '') + (s.contact_email ? ` · ${s.contact_email}` : ''))
+      + row('Hours the property is open', s.open_hours)
+      + row('How many cameras', s.camera_count)
+      + row('Camera system or recorder', s.camera_system)
+      + row('All cameras working', yn(s.cameras_all_working))
+      + row('Areas with no coverage', s.coverage_gaps)
+      + row('Footage ever missing, late, or unclear', yn(s.footage_missing))
+      + row('Internet connection', s.internet_note)
+      + row('Battery backup (UPS)', yn(s.ups))
+      + row('On-site person for the install team', [s.site_contact_name, s.site_contact_phone ? fmtPhone(s.site_contact_phone) : ''].filter(Boolean).join(' · '))
+      + row('Guards on site', guards + (s.guard_company ? ` · ${s.guard_company}` : ''))
+      + row('Who responds at night today', s.night_response)
+      + row('Incidents in a typical month', s.incidents_per_month)
+      + row('Kinds of incidents', (s.incident_types || []).join(', '))
+      + row('Areas that worry them most', s.worry_areas)
+      + row('What they want different', s.want_different)
+      + row('Anything else', s.anything_else);
+  }
+  function openStartUpForm(id) {
+    const s = startUpForms.find(z => z.id === id); if (!s) return;
+    openDrawer(s.property_name || 'Start-up form', `
+      <p class="draft-meta">Received ${fmtWhen(s.created_at)} · via ${s.source === 'paper' ? 'paper form' : 'online form'}</p>
+      ${startUpAnswersHtml(s)}
+      <h3>Match to a contact</h3>
+      <div class="field full"><select id="sfContact"><option value="">Not matched</option>${contacts.map(k => `<option value="${k.id}" ${k.id === s.contact_id ? 'selected' : ''}>${esc(k.company)} — ${esc(k.name)}</option>`).join('')}</select></div>
+      <h3>Status</h3>
+      <div class="field full"><select id="sfStatus">${Object.entries(AF_STATUS).map(([k, label]) => `<option value="${k}" ${k === s.status ? 'selected' : ''}>${label}</option>`).join('')}</select></div>
+      <div class="actions"><button class="primary" id="sfSave">Save</button> <button class="secondary" id="sfPdf">Download PDF</button></div>
+    `);
+    $('#sfSave').onclick = async e => {
+      const vals = { contact_id: $('#sfContact').value ? +$('#sfContact').value : null, status: $('#sfStatus').value };
+      if (LIVE) { e.target.disabled = true; const { error } = await sb.from('startup_form_submissions').update(vals).eq('id', s.id); if (error) { e.target.disabled = false; return failed(error); } }
+      Object.assign(s, vals); toast('Saved'); closeDrawer(); renderStartUpForms();
+    };
+    $('#sfPdf').onclick = () => printFormPdf('AI Monitoring Start-Up Form', s, startUpPdfHtml(s));
+  }
+
+  // ---------- Form PDFs ----------
+  // A branded, printable copy of one submission: the team member's browser
+  // print dialog saves it as a PDF for printing, emailing, or filing.
+  const qa = (q, a) => a ? `<div class="qa"><div class="q">${esc(q)}</div><div>${esc(a)}</div></div>` : '';
+  const qaList = (q, items) => items && items.length ? `<div class="qa"><div class="q">${esc(q)}</div><div>${items.map(x => esc(x)).join('<br>')}</div></div>` : '';
+  function alertPdfHtml(s) {
+    const sits = (s.situations || []).map(x => x.label + (x.hours ? ` (${x.hours})` : ''));
+    if (s.other_situation) sits.push('Other: ' + s.other_situation);
+    const chain = [`First: ${s.first_name || ''}${s.first_phone ? ' · ' + fmtPhone(s.first_phone) : ''}${s.first_email ? ' · ' + s.first_email : ''}`];
+    if (s.second_name) chain.push(`Second: ${s.second_name}${s.second_phone ? ' · ' + fmtPhone(s.second_phone) : ''}${s.second_email ? ' · ' + s.second_email : ''}`);
+    if (s.escalation_minutes) chain.push(`If no response, escalate after ${s.escalation_minutes} minutes`);
+    chain.push('Send alerts by: ' + (s.send_via || ''));
+    return `<h2>Property</h2>` + qa('Property', s.property_name) + qa('Address', s.property_address)
+      + `<h2>Contact</h2>` + qa('Name', (s.contact_name || '') + (s.contact_title ? ' · ' + s.contact_title : '')) + qa('Phone', s.contact_phone ? fmtPhone(s.contact_phone) : '') + qa('Email', s.contact_email)
+      + `<h2>Situations to alert for</h2>` + qaList('Situations', sits)
+      + `<h2>Where it applies</h2>` + qa('Applies to', s.areas_scope === 'listed' ? (s.areas_detail || 'Listed areas') : 'All cameras')
+      + `<h2>Who receives the alerts</h2>` + qaList('Alert chain', chain)
+      + `<h2>Morning report</h2>` + qa('Morning report', s.morning_report ? 'Yes' + (s.report_email ? ', to ' + s.report_email : '') : 'No')
+      + (s.anything_else ? `<h2>Anything else</h2>` + qa('Note', s.anything_else) : '');
+  }
+  function startUpPdfHtml(s) {
+    const yn = x => x === 'yes' ? 'Yes' : x === 'no' ? 'No' : x === 'not_sure' ? 'Not sure' : (x || '');
+    const guards = s.guards === '24_7' ? '24 hours a day' : s.guards === 'some_hours' ? 'Certain hours' : s.guards === 'none' ? 'None' : (s.guards || '');
+    return `<h2>1. Your property</h2>`
+      + qa('Property', s.property_name) + qa('Address', s.property_address) + qa('Type of property', s.property_type) + qa('Managed by', s.manager_company)
+      + qa('Contact', (s.contact_name || '') + (s.contact_title ? ' · ' + s.contact_title : '')) + qa('Phone', s.contact_phone ? fmtPhone(s.contact_phone) : '') + qa('Email', s.contact_email) + qa('Hours the property is open', s.open_hours)
+      + `<h2>2. Your cameras today</h2>`
+      + qa('How many cameras', s.camera_count) + qa('Camera system or recorder', s.camera_system) + qa('All cameras working', yn(s.cameras_all_working)) + qa('Areas with no coverage', s.coverage_gaps) + qa('Footage ever missing, late, or unclear', yn(s.footage_missing))
+      + `<h2>3. The site itself</h2>`
+      + qa('Internet connection', s.internet_note) + qa('Battery backup (UPS)', yn(s.ups)) + qa('On-site person for the install team', (s.site_contact_name || '') + (s.site_contact_phone ? ' · ' + fmtPhone(s.site_contact_phone) : ''))
+      + `<h2>4. Security today</h2>`
+      + qa('Guards on site', guards) + qa('Guard company', s.guard_company) + qa('Who responds at night today', s.night_response) + qa('Incidents in a typical month', s.incidents_per_month) + qaList('Kinds of incidents', s.incident_types || []) + qa('Areas that worry them most', s.worry_areas)
+      + `<h2>5. What they would like</h2>`
+      + qa('What they want different', s.want_different) + qa('Anything else', s.anything_else);
+  }
+  function printFormPdf(formTitle, s, sectionsHtml) {
+    const w = window.open('', '_blank');
+    if (!w) { toast('Allow pop-ups to download the PDF'); return; }
+    w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + esc(formTitle) + ' - ' + esc(s.property_name || '') + '</title><style>'
+      + 'body { font-family: Helvetica, Arial, sans-serif; color:#2D2D2D; margin:36px; }'
+      + 'header { display:flex; align-items:center; gap:16px; } header img { width:150px; } header .contact { color:#6E6E6E; font-size:12px; }'
+      + '.rule { border:none; border-top:3px solid #E88828; margin:12px 0 18px; }'
+      + 'h1 { font-size:22px; margin:4px 0 2px; } .meta { color:#6E6E6E; font-size:13px; margin:0 0 10px; line-height:1.5; }'
+      + 'h2 { color:#E88828; font-size:16px; margin:22px 0 6px; }'
+      + '.qa { margin:0 0 9px; font-size:14px; line-height:1.5; } .qa .q { color:#6E6E6E; font-size:11px; text-transform:uppercase; letter-spacing:.4px; }'
+      + 'footer { border-top:1px solid #C8C8C8; margin-top:30px; padding-top:8px; color:#6E6E6E; font-size:11px; text-align:center; line-height:1.6; }'
+      + '</style></head><body>'
+      + '<header><img src="logo-email-e88828.png" alt="ForceVision"><div class="contact">support@forcevision.ca<br>289-288-3954<br>forcevision.ca</div></header>'
+      + '<hr class="rule"><h1>' + esc(formTitle) + '</h1>'
+      + '<p class="meta">' + esc(s.property_name || '') + (s.property_address ? ' · ' + esc(s.property_address) : '') + '<br>Received ' + esc(fmtWhen(s.created_at)) + ' · Status: ' + esc(AF_STATUS[s.status] || 'New') + '</p>'
+      + sectionsHtml
+      + '<footer>ForceVision - 2390 Prospect St, Burlington, ON L7R 2A8<br>Constant Vigilance. Asset Protection.</footer>'
+      + '<script>window.onload = function(){ setTimeout(function(){ window.print(); }, 400); };</' + 'script></body></html>');
+    w.document.close();
+  }
+
+  // The contact page lists every form this client has filled in, from both tables.
+  async function fillContactForms(c) {
+    const box = $('#cFormsList'); if (!box) return;
+    if (!LIVE) { box.innerHTML = '<p class="empty">Forms appear here once you are signed in.</p>'; return; }
+    if (!alertFormsLoaded) await loadAlertForms();
+    if (!startUpFormsLoaded) await loadStartUpForms();
+    if (!$('#cFormsList')) return;
+    const mine = [
+      ...alertForms.filter(s => s.contact_id === c.id).map(s => ({ kind: 'Alert Setup Form', at: s.created_at, status: s.status, open: () => openAlertForm(s.id) })),
+      ...startUpForms.filter(s => s.contact_id === c.id).map(s => ({ kind: 'Start-Up Form', at: s.created_at, status: s.status, open: () => openStartUpForm(s.id) }))
+    ].sort((a, b) => String(b.at).localeCompare(String(a.at)));
+    box.innerHTML = mine.length ? `<ul class="list">${mine.map((m, i) => `<li class="row" data-cf="${i}"><div class="row-main"><div class="row-title">${esc(m.kind)}</div><div class="row-sub">${fmtWhen(m.at)}</div></div><div class="row-meta"><span class="pill">${AF_STATUS[m.status] || 'New'}</span></div></li>`).join('')}</ul>` : '<p class="empty">No forms filled in yet. Send this client a form link below.</p>';
+    box.querySelectorAll('[data-cf]').forEach(li => li.onclick = () => mine[+li.dataset.cf].open());
   }
 
   const nameOf = email => teamNames[(email || '').toLowerCase()] || email;
@@ -710,6 +848,7 @@
     x.nextAction = 'Set next step';
     x.followUp = d(3);
     saveDeal(x);
+
     toast('Marked done · next check in 3 days');
     render();
     if (fromDrawer) openDeal(x.id);
@@ -995,7 +1134,7 @@
         ${isNew ? '<div class="field full"><label for="c-first">First note (optional)</label><textarea id="c-first" name="first"></textarea></div>' : ''}
       </form>
       <div class="actions"><button class="primary" id="saveContact">${isNew ? 'Create contact' : 'Save changes'}</button></div>
-      ${isNew ? '' : `${composeBox(c)}<h3>Notes</h3>${noteList(c.log)}<div class="note-add"><input id="cNoteText" placeholder="Add a note" aria-label="Add a note"><button class="secondary" id="cAddNote">Add</button></div><h3>Attachments</h3><div id="cAttachList"><p class="empty">Loading files...</p></div><div class="note-add"><input type="file" id="cAttachFile" aria-label="Choose a file to attach"><button class="secondary" id="cAttachAdd">Attach file</button></div><h3>AI monitoring alert form</h3><div class="actions"><button type="button" class="secondary" id="cAlertLink">Copy the client's alert form link</button></div><h3>Deals</h3><ul class="list">${related.map(x => `<li class="row" data-deal="${x.id}"><div class="row-main"><div class="row-title">${esc(x.title)}</div><div class="row-sub num">${money(x.value)}</div></div><div class="row-meta">${x.archived ? '<span class="pill">Archived</span>' : stagePill(x.stage)}</div></li>`).join('') || '<li class="empty">No deals yet.</li>'}</ul>`}
+      ${isNew ? '' : `${composeBox(c)}<h3>Notes</h3>${noteList(c.log)}<div class="note-add"><input id="cNoteText" placeholder="Add a note" aria-label="Add a note"><button class="secondary" id="cAddNote">Add</button></div><h3>Attachments</h3><div id="cAttachList"><p class="empty">Loading files...</p></div><div class="note-add"><input type="file" id="cAttachFile" aria-label="Choose a file to attach"><button class="secondary" id="cAttachAdd">Attach file</button></div><h3>Forms</h3><div id="cFormsList"><p class="empty">Loading forms...</p></div><div class="actions"><button type="button" class="secondary" id="cAlertLink">Copy the client's alert form link</button> <button type="button" class="secondary" id="cStartUpLink">Copy the client's start-up form link</button></div><h3>Deals</h3><ul class="list">${related.map(x => `<li class="row" data-deal="${x.id}"><div class="row-main"><div class="row-title">${esc(x.title)}</div><div class="row-sub num">${money(x.value)}</div></div><div class="row-meta">${x.archived ? '<span class="pill">Archived</span>' : stagePill(x.stage)}</div></li>`).join('') || '<li class="empty">No deals yet.</li>'}</ul>`}
     `, isNew ? {} : { contact: c.id });
     wirePhoneFormat($('#drawerBody'));
     // The Call and Email buttons sit inside this form; never let a click submit it (a submit reloads the page and looks like a crash).
@@ -1026,6 +1165,14 @@
         try { await navigator.clipboard.writeText(url); toast('Alert form link copied'); }
         catch { window.prompt('Copy the alert form link:', url); }
       };
+      const suBtn = $('#cStartUpLink');
+      if (suBtn) suBtn.onclick = async () => {
+        const q = new URLSearchParams({ c: c.id, property: c.company || '', address: fullAddress(c), name: c.name || '', title: c.title || '', phone: c.mobile || c.phone || '', email: c.email || '' });
+        const url = `https://forcevision.github.io/crm/startup-form.html?${q.toString()}`;
+        try { await navigator.clipboard.writeText(url); toast('Start-up form link copied'); }
+        catch { window.prompt('Copy the start-up form link:', url); }
+      };
+      fillContactForms(c);
     }
   }
 
@@ -1102,6 +1249,7 @@
         <tbody>${v.items.map((i, k) => `<tr><td style="${cell}">${br(i.desc)}</td><td style="${cell}text-align:right">${esc(+i.qty || 0)}</td><td style="${cell}text-align:right;white-space:nowrap">${money2(+i.price || 0)}</td><td style="${cell}text-align:right;white-space:nowrap">${money2(t.lines[k])}</td></tr>`).join('')}</tbody>
       </table>
       <table role="presentation" style="width:auto;margin:12px 0 0 auto;border-collapse:collapse;min-width:260px">
+
         <tr><td style="padding:4px 10px">Subtotal</td><td style="padding:4px 10px;text-align:right;white-space:nowrap">${money2(t.sub)}</td></tr>
         <tr><td style="padding:4px 10px">HST (${esc(+v.taxRate || 0)}%)</td><td style="padding:4px 10px;text-align:right;white-space:nowrap">${money2(t.tax)}</td></tr>
         <tr><td style="padding:8px 10px;font-weight:700;border-top:2px solid #16202a">Total (CAD)</td><td style="padding:8px 10px;text-align:right;font-weight:700;border-top:2px solid #16202a;white-space:nowrap">${money2(t.total)}</td></tr>
