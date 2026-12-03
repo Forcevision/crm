@@ -227,7 +227,7 @@
     const label = { new: 'Connecting…', trying: 'Connecting…', requesting: 'Connecting…', recovering: 'Reconnecting…', ringing: callCtx.dir === 'in' ? 'Incoming call' : 'Ringing…', early: 'Ringing…', active: 'Connected', held: 'On hold', hangup: 'Call ended', destroy: 'Call ended' }[state] || state;
     const incoming = callCtx.dir === 'in' && state === 'ringing';
     const live = !['hangup', 'destroy'].includes(state);
-    const b = callBar(`<div class="call-main"><div class="call-who">${callCtx.dir === 'in' ? 'From ' : ''}${who}</div><div class="call-state"><span id="callStatus">${label}</span>${state === 'active' ? ` · <span id="callTime" class="num">${mmss(Date.now() - callStart)}</span>` : ''}${rec && state === 'active' ? ' · <span class="rec-dot">Recording</span>' : ''}</div>${rec && state === 'active' ? '<div class="call-from">Let the customer know the call is recorded</div>' : ''}<div class="call-from">${callCtx.dir === 'in' ? 'To' : 'From'} ForceVision <span class="num">${esc(prettyNum(phoneInfo ? phoneInfo.callerId : '+12899033954'))}</span></div></div>
+    const b = callBar(`<div class="call-main"><div class="call-who">${callCtx.dir === 'in' ? 'From ' : ''}${who}</div><div class="call-state"><span id="callStatus">${label}</span>${state === 'active' ? ` · <span id="callTime" class="num">${mmss(Date.now() - callStart)}</span>` : ''}${rec && state === 'active' ? ' · <span class="rec-dot">Recording</span>' : ''}</div>${rec && state === 'active' ? '<div class="call-from">Let the customer know the call is recorded</div>' : ''}<div class="call-from">${callCtx.dir === 'in' ? 'To' : 'From'} ForceVision <span class="num">${esc(prettyNum(phoneInfo ? phoneInfo.callerId : '+12898168344'))}</span></div></div>
       <div class="call-btns">${incoming ? '<button class="primary call-answer" id="callAnswer">Answer</button><button class="call-end" id="callEnd">Decline</button>' : live ? `<button class="secondary" id="callMute" aria-pressed="${muted}">${muted ? 'Unmute' : 'Mute'}</button><button class="secondary" id="callPadBtn" aria-expanded="false">Keypad</button><button class="call-end" id="callEnd">Hang up</button>` : '<button class="secondary" id="callClose">Close</button>'}</div>
       <div class="call-pad" id="callPad" hidden>${['1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '0', '#'].map(k => `<button class="secondary" data-dtmf="${k}">${k}</button>`).join('')}</div>`);
     const end = $('#callEnd'); if (end) end.onclick = () => { if (curCall && curCall.hangup) curCall.hangup(); else finishCall(); };
@@ -546,8 +546,62 @@
 
   function render() {
     document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('active', b.dataset.view === view));
-    $('#viewTitle').textContent = { today: 'Today', pipeline: 'Pipeline', contacts: 'Contacts', assistant: 'Sales Assistant', reports: 'Reports', calendar: 'Calendar', invoices: 'Invoices' }[view];
-    ({ today: renderToday, pipeline: renderPipeline, contacts: renderContacts, assistant: renderAssistant, reports: renderReports, calendar: renderCalendar, invoices: renderInvoices })[view]();
+    $('#viewTitle').textContent = { today: 'Today', pipeline: 'Pipeline', contacts: 'Contacts', assistant: 'Sales Assistant', reports: 'Reports', calendar: 'Calendar', invoices: 'Invoices', alertforms: 'Alert Forms' }[view];
+    ({ today: renderToday, pipeline: renderPipeline, contacts: renderContacts, assistant: renderAssistant, reports: renderReports, calendar: renderCalendar, invoices: renderInvoices, alertforms: renderAlertForms })[view]();
+  }
+
+  // ---------- Alert setup forms ----------
+  // Client answers from the public Alert Setup form land in alert_setup_submissions.
+  // The team reads them here, matches each one to a contact, and moves its status
+  // New -> In setup -> Live as that client's alert chain is configured from the answers.
+  let alertForms = [], alertFormsLoaded = false;
+  const AF_STATUS = { new: 'New', in_setup: 'In setup', live: 'Live' };
+  async function loadAlertForms() {
+    if (!LIVE) { alertForms = []; alertFormsLoaded = true; return; }
+    const { data, error } = await sb.from('alert_setup_submissions').select('*').order('created_at', { ascending: false });
+    if (error) { toast('Could not load alert forms'); return; }
+    alertForms = data || []; alertFormsLoaded = true;
+  }
+  function renderAlertForms() {
+    const v = $('#view');
+    if (!alertFormsLoaded) { v.innerHTML = '<p class="empty">Loading alert forms...</p>'; loadAlertForms().then(() => { if (view === 'alertforms') renderAlertForms(); }); return; }
+    const rows = alertForms.map(s => {
+      const c = contacts.find(k => k.id === s.contact_id);
+      return `<li class="row" data-af="${s.id}"><div class="row-main"><div class="row-title">${esc(s.property_name || 'Untitled property')}</div><div class="row-sub">${esc(s.contact_name || '')}${c ? ` · matched to ${esc(c.company)}` : ' · not matched yet'} · ${fmtWhen(s.created_at)}</div></div><div class="row-meta"><span class="pill">${AF_STATUS[s.status] || 'New'}</span></div></li>`;
+    }).join('');
+    v.innerHTML = `<div class="panel"><div class="panel-head"><h2>Alert setup forms</h2><span class="count">${alertForms.length}</span></div>
+      <ul class="list">${rows || '<li class="empty">No forms yet. Send a client their alert form link from their contact page.</li>'}</ul></div>`;
+    v.querySelectorAll('[data-af]').forEach(li => li.onclick = () => openAlertForm(li.dataset.af));
+  }
+  function openAlertForm(id) {
+    const s = alertForms.find(z => z.id === id); if (!s) return;
+    const sits = (s.situations || []).map(x => `<li>${esc(x.label)}${x.hours ? ` <span class="num">(${esc(x.hours)})</span>` : ''}</li>`).join('');
+    openDrawer(s.property_name || 'Alert form', `
+      <p class="draft-meta">Received ${fmtWhen(s.created_at)} · via ${s.source === 'paper' ? 'paper form' : 'online form'}</p>
+      <h3>Property</h3>
+      <div class="static">${esc(s.property_name || '')}<br>${esc(s.property_address || '')}</div>
+      <h3>Contact</h3>
+      <div class="static">${esc(s.contact_name || '')}${s.contact_title ? ` · ${esc(s.contact_title)}` : ''}<br>${[s.contact_phone ? `<span class="num">${esc(fmtPhone(s.contact_phone))}</span>` : '', esc(s.contact_email || '')].filter(Boolean).join(' · ')}</div>
+      <h3>Situations to alert for</h3>
+      <ul class="notes">${sits || '<li class="when">None ticked.</li>'}${s.other_situation ? `<li>Other: ${esc(s.other_situation)}</li>` : ''}</ul>
+      <h3>Where it applies</h3>
+      <div class="static">${s.areas_scope === 'listed' ? esc(s.areas_detail || 'Listed areas') : 'All cameras'}</div>
+      <h3>Who receives the alerts</h3>
+      <div class="static">First: ${esc(s.first_name || '')}${s.first_phone ? ` · <span class="num">${esc(fmtPhone(s.first_phone))}</span>` : ''}${s.first_email ? ` · ${esc(s.first_email)}` : ''}${s.second_name ? `<br>Second: ${esc(s.second_name)}${s.second_phone ? ` · <span class="num">${esc(fmtPhone(s.second_phone))}</span>` : ''}${s.second_email ? ` · ${esc(s.second_email)}` : ''}` : ''}${s.escalation_minutes ? `<br>If no response, escalate after ${s.escalation_minutes} minutes` : ''}<br>Send alerts by: ${esc(s.send_via || '')}</div>
+      <h3>Morning report</h3>
+      <div class="static">${s.morning_report ? `Yes${s.report_email ? `, to ${esc(s.report_email)}` : ''}` : 'No'}</div>
+      ${s.anything_else ? `<h3>Anything else</h3><div class="static">${esc(s.anything_else)}</div>` : ''}
+      <h3>Match to a contact</h3>
+      <div class="field full"><select id="afContact"><option value="">Not matched</option>${contacts.map(k => `<option value="${k.id}" ${k.id === s.contact_id ? 'selected' : ''}>${esc(k.company)} — ${esc(k.name)}</option>`).join('')}</select></div>
+      <h3>Status</h3>
+      <div class="field full"><select id="afStatus">${Object.entries(AF_STATUS).map(([k, label]) => `<option value="${k}" ${k === s.status ? 'selected' : ''}>${label}</option>`).join('')}</select></div>
+      <div class="actions"><button class="primary" id="afSave">Save</button></div>
+    `);
+    $('#afSave').onclick = async e => {
+      const vals = { contact_id: $('#afContact').value ? +$('#afContact').value : null, status: $('#afStatus').value };
+      if (LIVE) { e.target.disabled = true; const { error } = await sb.from('alert_setup_submissions').update(vals).eq('id', s.id); if (error) { e.target.disabled = false; return failed(error); } }
+      Object.assign(s, vals); toast('Saved'); closeDrawer(); renderAlertForms();
+    };
   }
 
   const nameOf = email => teamNames[(email || '').toLowerCase()] || email;
@@ -941,7 +995,7 @@
         ${isNew ? '<div class="field full"><label for="c-first">First note (optional)</label><textarea id="c-first" name="first"></textarea></div>' : ''}
       </form>
       <div class="actions"><button class="primary" id="saveContact">${isNew ? 'Create contact' : 'Save changes'}</button></div>
-      ${isNew ? '' : `${composeBox(c)}<h3>Notes</h3>${noteList(c.log)}<div class="note-add"><input id="cNoteText" placeholder="Add a note" aria-label="Add a note"><button class="secondary" id="cAddNote">Add</button></div><h3>Attachments</h3><div id="cAttachList"><p class="empty">Loading files...</p></div><div class="note-add"><input type="file" id="cAttachFile" aria-label="Choose a file to attach"><button class="secondary" id="cAttachAdd">Attach file</button></div><h3>Deals</h3><ul class="list">${related.map(x => `<li class="row" data-deal="${x.id}"><div class="row-main"><div class="row-title">${esc(x.title)}</div><div class="row-sub num">${money(x.value)}</div></div><div class="row-meta">${x.archived ? '<span class="pill">Archived</span>' : stagePill(x.stage)}</div></li>`).join('') || '<li class="empty">No deals yet.</li>'}</ul>`}
+      ${isNew ? '' : `${composeBox(c)}<h3>Notes</h3>${noteList(c.log)}<div class="note-add"><input id="cNoteText" placeholder="Add a note" aria-label="Add a note"><button class="secondary" id="cAddNote">Add</button></div><h3>Attachments</h3><div id="cAttachList"><p class="empty">Loading files...</p></div><div class="note-add"><input type="file" id="cAttachFile" aria-label="Choose a file to attach"><button class="secondary" id="cAttachAdd">Attach file</button></div><h3>AI monitoring alert form</h3><div class="actions"><button type="button" class="secondary" id="cAlertLink">Copy the client's alert form link</button></div><h3>Deals</h3><ul class="list">${related.map(x => `<li class="row" data-deal="${x.id}"><div class="row-main"><div class="row-title">${esc(x.title)}</div><div class="row-sub num">${money(x.value)}</div></div><div class="row-meta">${x.archived ? '<span class="pill">Archived</span>' : stagePill(x.stage)}</div></li>`).join('') || '<li class="empty">No deals yet.</li>'}</ul>`}
     `, isNew ? {} : { contact: c.id });
     wirePhoneFormat($('#drawerBody'));
     // The Call and Email buttons sit inside this form; never let a click submit it (a submit reloads the page and looks like a crash).
@@ -965,6 +1019,13 @@
       $('#cAddNote').onclick = addC;
       $('#cNoteText').onkeydown = e => { if (e.key === 'Enter') addC(); };
       wireAttachments(c);
+      const linkBtn = $('#cAlertLink');
+      if (linkBtn) linkBtn.onclick = async () => {
+        const q = new URLSearchParams({ c: c.id, property: c.company || '', address: fullAddress(c), name: c.name || '', title: c.title || '', phone: c.mobile || c.phone || '', email: c.email || '' });
+        const url = `https://forcevision.github.io/crm/alert-setup.html?${q.toString()}`;
+        try { await navigator.clipboard.writeText(url); toast('Alert form link copied'); }
+        catch { window.prompt('Copy the alert form link:', url); }
+      };
     }
   }
 
