@@ -448,6 +448,7 @@
     return ({ 'New lead': `Call to introduce ${CO} and qualify the site`, 'Contacted': 'Book the site visit', 'Site visit': 'Confirm visit time and who will attend', 'Proposal sent': 'Check the proposal arrived and ask for questions', 'Negotiation': 'Answer the open point and propose a decision date' })[x.stage] || x.nextAction;
   }
   function draftFor(x) {
+
     const c = contactOf(x); const first = (c.name || '').split(' ')[0] || 'there';
     const lastNote = x.notes.length ? x.notes[x.notes.length - 1].text : '';
     const body = {
@@ -711,18 +712,18 @@
     if (!w) { toast('Allow pop-ups to download the PDF'); return; }
     w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + esc(formTitle) + ' - ' + esc(s.property_name || '') + '</title><style>'
       + 'body { font-family: Helvetica, Arial, sans-serif; color:#2D2D2D; margin:36px; }'
-      + 'header { display:flex; align-items:center; gap:16px; } header img { width:150px; } header .contact { color:#6E6E6E; font-size:12px; }'
-      + '.rule { border:none; border-top:3px solid #E88828; margin:12px 0 18px; }'
+      + 'header { text-align:center; } header img { width:300px; max-width:85%; } .tagline { color:#E88828; font-size:11px; font-weight:700; letter-spacing:2.5px; text-transform:uppercase; margin-top:8px; }'
+      + '.rule { border:none; border-top:4px solid #E88828; margin:14px 0 18px; }'
       + 'h1 { font-size:22px; margin:4px 0 2px; } .meta { color:#6E6E6E; font-size:13px; margin:0 0 10px; line-height:1.5; }'
       + 'h2 { color:#E88828; font-size:16px; margin:22px 0 6px; }'
       + '.qa { margin:0 0 9px; font-size:14px; line-height:1.5; } .qa .q { color:#6E6E6E; font-size:11px; text-transform:uppercase; letter-spacing:.4px; }'
-      + 'footer { border-top:1px solid #C8C8C8; margin-top:30px; padding-top:8px; color:#6E6E6E; font-size:11px; text-align:center; line-height:1.6; }'
+      + 'footer { background:#2D2D2D; color:#fff; margin-top:30px; padding:16px 12px 18px; font-size:11.5px; text-align:center; line-height:1.7; } footer .fname { font-size:13px; font-weight:700; } footer .ftag { color:#E88828; font-size:10px; font-weight:700; letter-spacing:2.5px; text-transform:uppercase; margin-top:4px; }'
       + '</style></head><body>'
-      + '<header><img src="logo-email-e88828.png" alt="ForceVision"><div class="contact">support@forcevision.ca<br>289-288-3954<br>forcevision.ca</div></header>'
+      + '<header><img src="logo-master-web.png" alt="ForceVision"><div class="tagline">Constant Vigilance. Asset Protection.</div></header>'
       + '<hr class="rule"><h1>' + esc(formTitle) + '</h1>'
       + '<p class="meta">' + esc(s.property_name || '') + (s.property_address ? ' · ' + esc(s.property_address) : '') + '<br>Received ' + esc(fmtWhen(s.created_at)) + ' · Status: ' + esc(AF_STATUS[s.status] || 'New') + '</p>'
       + sectionsHtml
-      + '<footer>ForceVision - 2390 Prospect St, Burlington, ON L7R 2A8<br>Constant Vigilance. Asset Protection.</footer>'
+      + '<footer><div class="fname">ForceVision</div>2390 Prospect St, Burlington, ON L7R 2A8<br>289-288-3954 &nbsp;·&nbsp; support@forcevision.ca &nbsp;·&nbsp; forcevision.ca<div class="ftag">Constant Vigilance. Asset Protection.</div></footer>'
       + '<script>window.onload = function(){ setTimeout(function(){ window.print(); }, 400); };</' + 'script></body></html>');
     w.document.close();
   }
@@ -848,7 +849,6 @@
     x.nextAction = 'Set next step';
     x.followUp = d(3);
     saveDeal(x);
-
     toast('Marked done · next check in 3 days');
     render();
     if (fromDrawer) openDeal(x.id);
@@ -1249,7 +1249,6 @@
         <tbody>${v.items.map((i, k) => `<tr><td style="${cell}">${br(i.desc)}</td><td style="${cell}text-align:right">${esc(+i.qty || 0)}</td><td style="${cell}text-align:right;white-space:nowrap">${money2(+i.price || 0)}</td><td style="${cell}text-align:right;white-space:nowrap">${money2(t.lines[k])}</td></tr>`).join('')}</tbody>
       </table>
       <table role="presentation" style="width:auto;margin:12px 0 0 auto;border-collapse:collapse;min-width:260px">
-
         <tr><td style="padding:4px 10px">Subtotal</td><td style="padding:4px 10px;text-align:right;white-space:nowrap">${money2(t.sub)}</td></tr>
         <tr><td style="padding:4px 10px">HST (${esc(+v.taxRate || 0)}%)</td><td style="padding:4px 10px;text-align:right;white-space:nowrap">${money2(t.tax)}</td></tr>
         <tr><td style="padding:8px 10px;font-weight:700;border-top:2px solid #16202a">Total (CAD)</td><td style="padding:8px 10px;text-align:right;font-weight:700;border-top:2px solid #16202a;white-space:nowrap">${money2(t.total)}</td></tr>
