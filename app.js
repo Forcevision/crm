@@ -99,11 +99,11 @@
   const store = { getItem: k => mem[k] ?? null, setItem: (k, v) => { mem[k] = v; }, removeItem: k => { delete mem[k]; } };
   const dealFromDb = r => ({ id: r.id, contactId: r.contact_id, title: r.title, owner: r.owner, site: r.site || '', needs: r.needs || '', value: +r.value || 0, stage: r.stage, nextAction: r.next_action || '', followUp: r.follow_up || '', proposal: r.proposal || '', notes: r.notes || [], createdAt: r.created_at || '', draft: r.draft || undefined, trelloId: r.trello_id || undefined, archived: !!r.archived, wonAt: r.won_at || '', updatedBy: r.updated_by || '', updatedAt: r.updated_at || '', stageSince: r.stage_since || r.updated_at || '' });
   const dealToDb = x => ({ contact_id: x.contactId || null, title: x.title, owner: x.owner, site: x.site, needs: x.needs, value: x.value || 0, stage: x.stage, next_action: x.nextAction, follow_up: x.followUp || null, proposal: x.proposal, notes: x.notes, draft: x.draft || null, trello_id: x.trelloId || null, archived: !!x.archived, won_at: x.stage === 'Won' ? (x.wonAt = x.wonAt || new Date().toISOString()) : (x.wonAt = null), ...(companyId ? { company_id: companyId } : {}) });
-  const contactToDb = c => ({ company: c.company, name: c.name, title: c.title, email: c.email, phone: c.phone, mobile: c.mobile || '', address: c.address || '', notes: c.notes || '', log: c.log || [], trello_id: c.trelloId || null, ...(companyId ? { company_id: companyId } : {}) });
+  const contactToDb = c => ({ company: c.company, name: c.name, title: c.title, email: c.email, phone: c.phone, mobile: c.mobile || '', address: c.address || '', city: c.city || '', province: c.province || '', postal_code: c.postalCode || '', notes: c.notes || '', log: c.log || [], trello_id: c.trelloId || null, ...(companyId ? { company_id: companyId } : {}) });
   async function loadAll() {
     const [c, x] = await Promise.all([sb.from('contacts').select('*').eq('company_id', companyId).order('company'), sb.from('deals').select('*').eq('company_id', companyId).order('id')]);
     if (c.error || x.error) throw (c.error || x.error);
-    contacts = c.data.map(r => ({ id: r.id, company: r.company, name: r.name || '', title: r.title || '', email: r.email || '', phone: r.phone || '', mobile: r.mobile || '', address: r.address || '', notes: r.notes || '', log: r.log || [], createdAt: r.created_at || '', updatedBy: r.updated_by || '', updatedAt: r.updated_at || '', trelloId: r.trello_id || undefined }));
+    contacts = c.data.map(r => ({ id: r.id, company: r.company, name: r.name || '', title: r.title || '', email: r.email || '', phone: r.phone || '', mobile: r.mobile || '', address: r.address || '', city: r.city || '', province: r.province || '', postalCode: r.postal_code || '', notes: r.notes || '', log: r.log || [], createdAt: r.created_at || '', updatedBy: r.updated_by || '', updatedAt: r.updated_at || '', trelloId: r.trello_id || undefined }));
     deals = x.data.map(dealFromDb);
     const a = await sb.from('activities').select('*').eq('company_id', companyId).order('starts_at');
     if (a.error) throw a.error;
@@ -141,6 +141,62 @@
   let phoneOn = false, phone = null, phoneInfo = null, curCall = null, callCtx = null, callStart = 0, callTick = null, muted = false;
   const e164 = n => { const dg = String(n || '').replace(/[^\d]/g, ''); return dg.length === 10 ? '+1' + dg : dg.length === 11 && dg[0] === '1' ? '+' + dg : dg ? '+' + dg : ''; };
   const prettyNum = n => { const dg = String(n || '').replace(/[^\d]/g, '').replace(/^1(?=\d{10}$)/, ''); return dg.length === 10 ? `(${dg.slice(0, 3)}) ${dg.slice(3, 6)}-${dg.slice(6)}` : n; };
+  // Progressive North American format for a partly typed number: "9056" -> "(905) 6".
+  // Returns null when the entry is not a plain 10-digit (or 1 + 10-digit) number, so
+  // international or annotated entries are left exactly as typed.
+  const fmtPhonePartial = main => {
+    if (/[a-z]/i.test(String(main || ''))) return null;
+    let dg = String(main || '').replace(/[^\d]/g, '');
+    if (dg.length === 11 && dg[0] === '1') dg = dg.slice(1);
+    if (dg.length > 10) return null;
+    if (!dg) return '';
+    let out = '(' + dg.slice(0, 3);
+    if (dg.length === 3) out += ') ';
+    if (dg.length > 3) out += ') ' + dg.slice(3, 6);
+    if (dg.length === 6) out += '-';
+    if (dg.length > 6) out += '-' + dg.slice(6);
+    return out;
+  };
+  // Splits an extension marker off while it is still being typed ("... ext", "... ext. 2"):
+  // the marker text is kept as typed, so live formatting never mangles an extension.
+  const splitExtTyping = v => {
+    const s = String(v || '');
+    const m = s.match(/^(.*?)[\s,]*((?:ext\.?|extension|x|#)\s*\d*)\s*$/i);
+    if (!m || m[1].replace(/[^\d]/g, '').length < 7) return [s, ''];
+    return [m[1], m[2]];
+  };
+  // Canonical display form of a phone value: "(905) 634-7777", plus " ext. 204" when present.
+  const fmtPhone = v => { const [m, x] = splitExt(v); const fm = fmtPhonePartial(m); return fm === null ? String(v || '') : (x ? `${fm} ext. ${x}` : fm); };
+  // Live phone formatting: reformats on every keystroke and paste, keeps the caret after
+  // the same digit it was after, and settles the value into canonical form on blur.
+  function wirePhoneFormat(root) {
+    (root || document).querySelectorAll('input[type="tel"], input[data-phone]').forEach(el => {
+      if (el.dataset.fmtWired) return; el.dataset.fmtWired = '1';
+      const tidy = keepCaret => {
+        const raw = el.value, caret = el.selectionStart == null ? raw.length : el.selectionStart;
+        const [main, extRaw] = splitExtTyping(raw);
+        const fm = fmtPhonePartial(main);
+        if (fm === null) return;
+        const next = extRaw ? `${fm} ${extRaw.replace(/\s+/g, ' ')}` : fm;
+        if (next === raw) return;
+        const inExt = !!extRaw && caret > main.length;
+        const digitsBefore = (main.slice(0, Math.min(caret, main.length)).match(/\d/g) || []).length;
+        el.value = next;
+        if (!keepCaret) return;
+        let idx = next.length;
+        if (!inExt) {
+          idx = fm.length; let seen = 0;
+          for (let i = 0; i < fm.length; i++) { if (/\d/.test(fm[i])) { seen++; if (seen >= digitsBefore) { idx = i + 1; break; } } }
+          if (digitsBefore === 0) idx = fm ? 1 : 0;
+        }
+        try { el.setSelectionRange(idx, idx); } catch (err) {}
+      };
+      el.addEventListener('input', () => tidy(true));
+      el.addEventListener('blur', () => { el.value = fmtPhone(el.value); });
+    });
+  }
+  // The full postal address as one line: street, city, province, postal code (the parts that exist).
+  const fullAddress = c => [c.address, c.city, c.province, c.postalCode].map(s => String(s || '').trim()).filter(Boolean).join(', ');
   const byPhone = n => { const k = e164(n); return k ? contacts.find(c => [c.phone, c.mobile].some(p => p && e164(splitExt(p)[0]) === k)) : null; };
   const mmss = ms => { const t = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
   const durText = ms => { const t = Math.max(0, Math.round(ms / 1000)); const m = Math.floor(t / 60), sec = t % 60; return m ? `${m} min ${sec} s` : `${sec} s`; };
@@ -302,7 +358,7 @@
     const due = open.filter(x => x.followUp && daysFrom(x.followUp) === 0);
     const upcoming = open.filter(x => x.followUp && daysFrom(x.followUp) > 0 && daysFrom(x.followUp) <= 7).sort((a, b) => a.followUp.localeCompare(b.followUp));
     const proposals = open.filter(x => x.stage === 'Proposal sent' || x.stage === 'Negotiation');
-    const pipelineValue = open.reduce((s, x) => s + x.value, 0);
+        const pipelineValue = open.reduce((s, x) => s + x.value, 0);
     const won = deals.filter(x => x.stage === 'Won' && !x.archived).reduce((s, x) => s + x.value, 0);
 
     const taskRow = x => {
@@ -364,7 +420,7 @@
     const list = contacts.filter(c => !query || [c.company, c.name, c.email, c.title, c.phone, c.mobile].join(' ').toLowerCase().includes(query));
     $('#view').innerHTML = `<div class="toolbar"><p>${list.length} contacts</p><div class="toolbar-actions"><button class="secondary" id="importTrello2">Import from Trello</button><button class="secondary" id="newContact">+ New contact</button></div></div>
       <div class="table-wrap"><table><thead><tr><th>Company</th><th>Contact</th><th class="hide-sm">Title</th><th class="hide-sm">Phone</th><th>Open deals</th></tr></thead>
-      <tbody>${list.map(c => { const open = deals.filter(x => x.contactId === c.id && OPEN.includes(x.stage) && !x.archived); return `<tr data-contact="${c.id}"><td><b>${esc(c.company)}</b></td><td>${esc(c.name)}</td><td class="hide-sm">${esc(c.title)}</td><td class="hide-sm num">${esc(c.phone || c.mobile)}</td><td class="num">${open.length} · ${money(open.reduce((s, x) => s + x.value, 0))}</td></tr>`; }).join('') || '<tr><td colspan="5" class="empty">No matching contacts.</td></tr>'}</tbody></table></div>`;
+      <tbody>${list.map(c => { const open = deals.filter(x => x.contactId === c.id && OPEN.includes(x.stage) && !x.archived); return `<tr data-contact="${c.id}"><td><b>${esc(c.company)}</b></td><td>${esc(c.name)}</td><td class="hide-sm">${esc(c.title)}</td><td class="hide-sm num">${esc(fmtPhone(c.phone || c.mobile || ''))}</td><td class="num">${open.length} · ${money(open.reduce((s, x) => s + x.value, 0))}</td></tr>`; }).join('') || '<tr><td colspan="5" class="empty">No matching contacts.</td></tr>'}</tbody></table></div>`;
     $('#newContact').onclick = () => openContact(null);
     $('#importTrello2').onclick = openImport;
   }
@@ -537,7 +593,7 @@
       ${isNew || x.stage !== 'Won' ? '' : invoiceSection(x, true)}
       ${isNew ? '' : `
         <h3>Contact</h3>
-        <div class="static">${esc(c.name)} · ${esc(c.title)}<br>${[c.phone ? `<span class="num">${esc(c.phone)}</span>` : '', c.mobile ? `<span class="num">${esc(c.mobile)}</span> (mobile)` : '', esc(c.email)].filter(Boolean).join(' · ')}</div>
+        <div class="static">${esc(c.name)} · ${esc(c.title)}<br>${[c.phone ? `<span class="num">${esc(fmtPhone(c.phone))}</span>` : '', c.mobile ? `<span class="num">${esc(fmtPhone(c.mobile))}</span> (mobile)` : '', esc(c.email)].filter(Boolean).join(' · ')}</div>
         <div class="actions reach">${reachButtons(c)}<button class="secondary" id="logCallBtn">Log call</button></div>
         <div id="logCallBox" class="log-call" hidden>
           <div class="field full"><label for="callNote">How did the call go?</label><textarea id="callNote" placeholder="e.g. Spoke with Jeff, install booked for Friday"></textarea></div>
@@ -662,7 +718,7 @@
         <div class="field full"><label for="m-cc">Cc (optional)</label><input id="m-cc" placeholder="Separate addresses with commas"></div>
         <div class="field full"><label for="m-subject">Subject</label><input id="m-subject"></div>
         <div class="field full"><label for="m-body">Message</label><textarea id="m-body" style="min-height:200px">${esc(`${firstName(c) ? `Hi ${firstName(c)},` : 'Hello,'}\n\n`)}</textarea></div>
-        <div class="field full"><label class="inline-check"><input type="checkbox" id="m-usesig" checked> Add my signature</label><div class="sig-preview" id="sigPreview">${sigHtml()}</div></div>
+                <div class="field full"><label class="inline-check"><input type="checkbox" id="m-usesig" checked> Add my signature</label><div class="sig-preview" id="sigPreview">${sigHtml()}</div></div>
         <div class="actions"><button class="primary" id="mSend">Send email</button><a class="secondary btn-link" id="mApp" href="#">Use my email app instead (not tracked)</a><button class="secondary" id="mSigBtn">My signature</button></div>
         <div id="sigBox" class="log-call" hidden>
           <div class="field full"><label id="sig-label">My signature</label><div id="sig-rich" class="sig-edit" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="sig-label">${sigHtml()}</div></div>
@@ -754,7 +810,7 @@
     const isNew = !old;
     const start = new Date(); start.setDate(start.getDate() + 1); start.setHours(10, 0, 0, 0);
     if (logged) { start.setTime(Date.now()); start.setMinutes(0, 0, 0); }
-    const a = old ? { ...old, assignees: [...old.assignees] } : { id: null, dealId, kind, logged: !!logged, done: !!logged, status: 'scheduled', startsAt: start.toISOString(), endsAt: kind === 'meeting' ? new Date(start.getTime() + 3600000).toISOString() : null, title: kind === 'task' ? `Follow up with ${c.name || c.company || 'customer'}` : `Site visit: ${c.company || deal.title}`, location: deal.site || c.address || '', details: '', assignees: [...new Set([deal.owner, me].filter(n => n && TEAM.includes(n)))], inviteCustomer: false, customerEmail: c.email || '', remind: logged ? null : 60 };
+    const a = old ? { ...old, assignees: [...old.assignees] } : { id: null, dealId, kind, logged: !!logged, done: !!logged, status: 'scheduled', startsAt: start.toISOString(), endsAt: kind === 'meeting' ? new Date(start.getTime() + 3600000).toISOString() : null, title: kind === 'task' ? `Follow up with ${c.name || c.company || 'customer'}` : `Site visit: ${c.company || deal.title}`, location: deal.site || fullAddress(c) || '', details: '', assignees: [...new Set([deal.owner, me].filter(n => n && TEAM.includes(n)))], inviteCustomer: false, customerEmail: c.email || '', remind: logged ? null : 60 };
     if (!a.assignees.length) a.assignees = [deal.owner || TEAM[0]];
     const { date, time } = isoLocal(a.startsAt);
     const dur = a.endsAt ? Math.round((new Date(a.endsAt) - new Date(a.startsAt)) / 60000) : 60;
@@ -861,27 +917,37 @@
   // ---------- Drawer: contact ----------
   function openContact(id) {
     const isNew = id == null;
-    const c = isNew ? { company: '', name: '', title: '', email: '', phone: '', mobile: '', address: '', notes: '', log: [] } : contacts.find(k => k.id === id);
+    const c = isNew ? { company: '', name: '', title: '', email: '', phone: '', mobile: '', address: '', city: '', province: '', postalCode: '', notes: '', log: [] } : contacts.find(k => k.id === id);
     c.log = c.log || [];
     const related = isNew ? [] : deals.filter(x => x.contactId === c.id);
+    // One clear action beside each field (existing contacts, stored value only): Call beside
+    // a number, Email beside the email. They use the same data-call / data-compose hooks the
+    // old button row used, so dialling, the tel: fallback and call-note logging are unchanged.
+    const callBtn = (kind, num) => isNew || !num ? '' : phoneOn ? `<button class="secondary" data-call data-kind="${kind}" data-num="${esc(num)}">Call</button>` : `<a class="secondary btn-link" data-call data-kind="${kind}" href="${esc(telHref(num))}">Call</a>`;
+    const beside = (btn, input) => btn ? `<div class="with-btn">${input}${btn}</div>` : input;
     openDrawer(isNew ? 'New contact' : c.company, `
       ${isNew ? '' : stampLine(c)}
       <form id="contactForm" class="fields">
         <div class="field full"><label for="c-company">Company</label><input id="c-company" name="company" required value="${esc(c.company)}"></div>
         <div class="field"><label for="c-name">Decision-maker</label><input id="c-name" name="name" value="${esc(c.name)}"></div>
         <div class="field"><label for="c-title">Title</label><input id="c-title" name="title" value="${esc(c.title)}"></div>
-        <div class="field"><label for="c-email">Email</label><input id="c-email" name="email" type="email" value="${esc(c.email)}"></div>
-        <div class="field"><label for="c-phone">Office phone</label><input id="c-phone" name="phone" type="tel" value="${esc(c.phone)}" placeholder="(905) 555-0100 ext. 204"></div>
-        <div class="field"><label for="c-mobile">Mobile</label><input id="c-mobile" name="mobile" type="tel" value="${esc(c.mobile || '')}"></div>
-        <div class="field full"><label for="c-address">Address</label><input id="c-address" name="address" value="${esc(c.address)}"></div>
+        <div class="field"><label for="c-email">Email</label>${beside(!isNew && c.email ? '<button class="secondary" data-compose>Email</button>' : '', `<input id="c-email" name="email" type="email" value="${esc(c.email)}">`)}</div>
+        <div class="field"><label for="c-phone">Office phone</label>${beside(callBtn('office', c.phone), `<input id="c-phone" name="phone" type="tel" value="${esc(fmtPhone(c.phone))}" placeholder="(905) 555-0100 ext. 204">`)}</div>
+        <div class="field"><label for="c-mobile">Mobile</label>${beside(callBtn('mobile', c.mobile), `<input id="c-mobile" name="mobile" type="tel" value="${esc(fmtPhone(c.mobile || ''))}">`)}</div>
+        <div class="field full"><label for="c-address">Street address</label><input id="c-address" name="address" value="${esc(c.address)}"></div>
+        <div class="field"><label for="c-city">City</label><input id="c-city" name="city" value="${esc(c.city || '')}"></div>
+        <div class="field"><label for="c-province">Province</label><input id="c-province" name="province" value="${esc(c.province || '')}"></div>
+        <div class="field"><label for="c-postal">Postal code</label><input id="c-postal" name="postalCode" value="${esc(c.postalCode || '')}"></div>
         ${isNew ? '<div class="field full"><label for="c-first">First note (optional)</label><textarea id="c-first" name="first"></textarea></div>' : ''}
       </form>
       <div class="actions"><button class="primary" id="saveContact">${isNew ? 'Create contact' : 'Save changes'}</button></div>
-      ${isNew ? '' : `${reachButtons(c) ? `<div class="actions reach">${reachButtons(c)}</div>${composeBox(c)}` : ''}<h3>Notes</h3>${noteList(c.log)}<div class="note-add"><input id="cNoteText" placeholder="Add a note" aria-label="Add a note"><button class="secondary" id="cAddNote">Add</button></div><h3>Deals</h3><ul class="list">${related.map(x => `<li class="row" data-deal="${x.id}"><div class="row-main"><div class="row-title">${esc(x.title)}</div><div class="row-sub num">${money(x.value)}</div></div><div class="row-meta">${x.archived ? '<span class="pill">Archived</span>' : stagePill(x.stage)}</div></li>`).join('') || '<li class="empty">No deals yet.</li>'}</ul>`}
+      ${isNew ? '' : `${composeBox(c)}<h3>Notes</h3>${noteList(c.log)}<div class="note-add"><input id="cNoteText" placeholder="Add a note" aria-label="Add a note"><button class="secondary" id="cAddNote">Add</button></div><h3>Attachments</h3><div id="cAttachList"><p class="empty">Loading files...</p></div><div class="note-add"><input type="file" id="cAttachFile" aria-label="Choose a file to attach"><button class="secondary" id="cAttachAdd">Attach file</button></div><h3>Deals</h3><ul class="list">${related.map(x => `<li class="row" data-deal="${x.id}"><div class="row-main"><div class="row-title">${esc(x.title)}</div><div class="row-sub num">${money(x.value)}</div></div><div class="row-meta">${x.archived ? '<span class="pill">Archived</span>' : stagePill(x.stage)}</div></li>`).join('') || '<li class="empty">No deals yet.</li>'}</ul>`}
     `, isNew ? {} : { contact: c.id });
+    wirePhoneFormat($('#drawerBody'));
     $('#saveContact').onclick = async e => {
       const f = new FormData($('#contactForm'));
-      const v = Object.fromEntries(['company', 'name', 'title', 'email', 'phone', 'mobile', 'address'].map(k => [k, String(f.get(k)).trim()]));
+      const v = Object.fromEntries(['company', 'name', 'title', 'email', 'phone', 'mobile', 'address', 'city', 'province', 'postalCode'].map(k => [k, String(f.get(k)).trim()]));
+      v.phone = fmtPhone(v.phone); v.mobile = fmtPhone(v.mobile);
       if (!v.company) { $('#c-company').focus(); toast('Add a company name'); return; }
       if (isNew) {
         const nc = { ...v, notes: '', log: [], createdAt: stamp() }; note(nc, 'Contact created', null, 'log');
@@ -896,7 +962,35 @@
       if (c.email) wireCompose(null, c, () => openContact(c.id));
       $('#cAddNote').onclick = addC;
       $('#cNoteText').onkeydown = e => { if (e.key === 'Enter') addC(); };
+      wireAttachments(c);
     }
+  }
+
+  // ---------- Contact attachments ----------
+  // Files live in the private attachments bucket under <companyId>/contact-<id>/; rows in public.attachments say what belongs to whom.
+  function wireAttachments(c) {
+    const list = $('#cAttachList'); if (!list) return;
+    const human = n => n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : n > 1024 ? Math.round(n / 1024) + ' KB' : n + ' B';
+    const draw = rows => {
+      list.innerHTML = rows.length ? `<ul class="list">${rows.map(r => `<li class="row"><div class="row-main"><div class="row-title">${esc(r.name)}</div><div class="row-sub num">${human(r.size || 0)}</div></div><div class="row-meta"><button class="secondary" data-att-open="${r.id}">Open</button> <button class="secondary" data-att-del="${r.id}">Remove</button></div></li>`).join('')}</ul>` : '<p class="empty">No files attached yet.</p>';
+      list.querySelectorAll('[data-att-open]').forEach(b => b.onclick = async () => { const r = rows.find(k => k.id === +b.dataset.attOpen); const { data, error } = await sb.storage.from('attachments').createSignedUrl(r.path, 3600); if (error) return failed(error); window.open(data.signedUrl, '_blank'); });
+      list.querySelectorAll('[data-att-del]').forEach(b => b.onclick = async () => { const r = rows.find(k => k.id === +b.dataset.attDel); if (!confirm('Remove ' + r.name + '?')) return; const { error } = await sb.storage.from('attachments').remove([r.path]); if (error) return failed(error); const d = await sb.from('attachments').delete().eq('id', r.id); if (d.error) return failed(d.error); toast('File removed'); load(); });
+    };
+    const load = async () => { if (!LIVE) { draw([]); return; } const { data, error } = await sb.from('attachments').select('*').eq('contact_id', c.id).order('created_at'); if (error) { list.innerHTML = '<p class="empty">Files could not be loaded.</p>'; return; } draw(data || []); };
+    load();
+    const btn = $('#cAttachAdd'); if (btn) btn.onclick = async () => {
+      const f = $('#cAttachFile').files[0]; if (!f) { toast('Choose a file first'); return; }
+      if (!LIVE || !companyId) { toast('Not connected'); return; }
+      btn.disabled = true;
+      const safe = f.name.replace(/[^\w.\-]+/g, '_');
+      const path = `${companyId}/contact-${c.id}/${Date.now()}-${safe}`;
+      const up = await sb.storage.from('attachments').upload(path, f, { contentType: f.type || 'application/octet-stream' });
+      if (up.error) { btn.disabled = false; return failed(up.error); }
+      const ins = await sb.from('attachments').insert({ company_id: companyId, contact_id: c.id, path, name: f.name, size: f.size, mime: f.type || '', created_by: myEmail });
+      btn.disabled = false;
+      if (ins.error) return failed(ins.error);
+      toast('File attached'); load();
+    };
   }
 
   // ---------- Invoices ----------
@@ -937,7 +1031,7 @@
         <td style="vertical-align:top;text-align:right;padding:0"><div style="font-size:22px;font-weight:700;letter-spacing:.04em">${v.status === 'Void' ? 'VOID INVOICE' : 'INVOICE'}</div><div><b>${esc(v.number)}</b></div><div style="color:#5d6b78">Date: <span style="white-space:nowrap">${esc(longDate(v.issueDate))}</span>${v.dueDate ? `<br>Due: <span style="white-space:nowrap">${esc(longDate(v.dueDate))}</span>` : ''}</div></td>
       </tr></table>
       <table role="presentation" style="width:100%;border-collapse:collapse;margin-top:22px"><tr>
-        <td style="vertical-align:top;padding:0"><div style="font-size:12px;font-weight:700;color:#5d6b78;text-transform:uppercase;letter-spacing:.05em">Bill to</div><div>${[c.company && `<b>${esc(c.company)}</b>`, esc(c.name), br(c.address), esc(c.email)].filter(Boolean).join('<br>')}</div></td>
+        <td style="vertical-align:top;padding:0"><div style="font-size:12px;font-weight:700;color:#5d6b78;text-transform:uppercase;letter-spacing:.05em">Bill to</div><div>${[c.company && `<b>${esc(c.company)}</b>`, esc(c.name), br(fullAddress(c)), esc(c.email)].filter(Boolean).join('<br>')}</div></td>
         ${x && x.site ? `<td style="vertical-align:top;padding:0;text-align:right"><div style="font-size:12px;font-weight:700;color:#5d6b78;text-transform:uppercase;letter-spacing:.05em">Job site</div><div>${br(x.site)}</div></td>` : ''}
       </tr></table>
       <table style="width:100%;border-collapse:collapse;margin-top:22px">
@@ -959,7 +1053,7 @@
     const s = invSettings, c = invContact(v), t = invCalc(v);
     return [`${s.businessName}`, s.address, s.phone, s.hstNumber ? `HST # ${s.hstNumber}` : '', '',
       `INVOICE ${v.number}`, `Date: ${longDate(v.issueDate)}`, v.dueDate ? `Due: ${longDate(v.dueDate)}` : '', '',
-      'Bill to:', c.company, c.name, c.address, '',
+      'Bill to:', c.company, c.name, fullAddress(c), '',
       ...v.items.map((i, k) => `${i.desc}: ${+i.qty || 0} x ${money2(+i.price || 0)} = ${money2(t.lines[k])}`), '',
       `Subtotal: ${money2(t.sub)}`, `HST (${+v.taxRate || 0}%): ${money2(t.tax)}`, `Total (CAD): ${money2(t.total)}`,
       s.paymentInstructions ? `\nHow to pay:\n${s.paymentInstructions}` : '', v.notes ? `\nNotes:\n${v.notes}` : ''].filter(l => l !== undefined && l !== null).join('\n').replace(/\n{3,}/g, '\n\n').trim();
@@ -984,12 +1078,12 @@
     const locked = v.status === 'Paid' || v.status === 'Void', dis = locked ? 'disabled' : '';
     const itemRow = i => `<div class="inv-item"><input class="it-desc" aria-label="Description" placeholder="Description" value="${esc(i.desc)}" ${dis}><input class="it-qty" aria-label="Quantity" placeholder="Qty" type="number" min="0" step="any" value="${esc(i.qty)}" ${dis}><input class="it-price" aria-label="Unit price" placeholder="Unit price" type="number" min="0" step="0.01" value="${esc(i.price)}" ${dis}><span class="it-total num"></span>${locked ? '<span></span>' : '<button type="button" class="icon it-del" aria-label="Remove line" title="Remove line">✕</button>'}</div>`;
     openDrawer(rec ? `Invoice ${rec.number}` : 'New invoice', `
-      <p class="draft-meta">${deal ? esc(deal.title) + ' · ' : ''}${rec ? `${invPill(rec)}${rec.createdAt ? ` · created ${fmtWhen(rec.createdAt)}${rec.createdBy ? ` by ${esc(nameOf(rec.createdBy))}` : ''}` : ''}${rec.sentAt ? ` · sent ${fmtWhen(rec.sentAt)}` : ''}${rec.paidAt ? ` · paid ${fmtWhen(rec.paidAt)}` : ''}` : 'The invoice number is given when you save.'}</p>
+          <p class="draft-meta">${deal ? esc(deal.title) + ' · ' : ''}${rec ? `${invPill(rec)}${rec.createdAt ? ` · created ${fmtWhen(rec.createdAt)}${rec.createdBy ? ` by ${esc(nameOf(rec.createdBy))}` : ''}` : ''}${rec.sentAt ? ` · sent ${fmtWhen(rec.sentAt)}` : ''}${rec.paidAt ? ` · paid ${fmtWhen(rec.paidAt)}` : ''}` : 'The invoice number is given when you save.'}</p>
       ${invSettings.hstNumber ? '' : '<p class="arch-note">No HST registration number in Invoice settings, so it is left off the invoice.</p>'}
       ${v.status === 'Void' ? '<p class="arch-note">This invoice is void. It is kept for the record.</p>' : ''}
       ${connectBox()}
       <h3>Bill to</h3>
-      <div class="static">${[c.company && `<b>${esc(c.company)}</b>`, esc(c.name), br(c.address), esc(c.email)].filter(Boolean).join('<br>') || 'No customer on this deal.'}</div>
+      <div class="static">${[c.company && `<b>${esc(c.company)}</b>`, esc(c.name), br(fullAddress(c)), esc(c.email)].filter(Boolean).join('<br>') || 'No customer on this deal.'}</div>
       ${c.email ? '' : '<p class="import-note">Add an email to this contact to email the invoice.</p>'}
       <form id="invForm" class="fields" style="margin-top:14px">
         <div class="field"><label for="i-issue">Invoice date</label><input id="i-issue" type="date" value="${esc(v.issueDate)}" ${dis}></div>
@@ -1101,17 +1195,18 @@
       <div class="panel" style="margin-top:16px"><div class="panel-head"><h2>Invoice settings</h2><span class="count">next number FV-${String(s.nextNumber).padStart(4, '0')}</span></div>
         <form id="invSettings" class="fields inv-settings">
           <div class="field"><label for="s-name">Business name</label><input id="s-name" value="${esc(s.businessName)}"></div>
-          <div class="field"><label for="s-phone">Phone</label><input id="s-phone" value="${esc(s.phone)}"></div>
+          <div class="field"><label for="s-phone">Phone</label><input id="s-phone" type="tel" value="${esc(fmtPhone(s.phone))}"></div>
           <div class="field full"><label for="s-addr">Address</label><textarea id="s-addr">${esc(s.address)}</textarea></div>
           <div class="field"><label for="s-hst">HST registration number</label><input id="s-hst" value="${esc(s.hstNumber)}" placeholder="e.g. 123456789 RT0001"></div>
           <div class="field"><label for="s-days">Days to pay (due date)</label><input id="s-days" type="number" min="0" max="365" value="${esc(s.daysToPay)}"></div>
           <div class="field full"><label for="s-pay">Payment instructions (shown on the invoice)</label><textarea id="s-pay" placeholder="e.g. e-Transfer to … or cheque payable to …">${esc(s.paymentInstructions)}</textarea></div>
           <div class="field full"><div class="actions" style="margin-top:0"><button type="button" class="primary" id="saveInvSettings">Save settings</button></div></div>
         </form></div>`;
+    wirePhoneFormat(document);
     $('#invFilter').onchange = e => { invFilter = e.target.value; render(); };
     $('#saveInvSettings').onclick = async e => {
       const days = Math.round(+$('#s-days').value);
-      const v = { businessName: $('#s-name').value.trim(), phone: $('#s-phone').value.trim(), address: $('#s-addr').value.trim(), hstNumber: $('#s-hst').value.trim(), paymentInstructions: $('#s-pay').value.trim(), daysToPay: days };
+      const v = { businessName: $('#s-name').value.trim(), phone: fmtPhone($('#s-phone').value.trim()), address: $('#s-addr').value.trim(), hstNumber: $('#s-hst').value.trim(), paymentInstructions: $('#s-pay').value.trim(), daysToPay: days };
       if (!v.businessName) { $('#s-name').focus(); toast('Add the business name'); return; }
       if (!(days >= 0 && days <= 365)) { $('#s-days').focus(); toast('Days to pay is 0 to 365'); return; }
       if (LIVE) {
@@ -1134,7 +1229,7 @@
     toast(`Exported ${name}`);
   }
   $('#exportOpps').onclick = () => download(`forcevision-deals${LIVE ? '' : '-sample'}.csv`, csv([['Deal', 'Assigned to', 'Company', 'Contact', 'Stage', 'Value CAD', 'Next action', 'Follow-up', 'Site', 'Requirements', 'Proposal'], ...deals.map(x => { const c = contactOf(x); return [x.title, x.owner, c.company, c.name, x.stage, x.value, x.nextAction, x.followUp, x.site, x.needs, x.proposal]; })]));
-  $('#exportContacts').onclick = () => download(`forcevision-contacts${LIVE ? '' : '-sample'}.csv`, csv([['Company', 'Name', 'Title', 'Email', 'Office phone', 'Mobile', 'Address', 'Notes'], ...contacts.map(c => [c.company, c.name, c.title, c.email, c.phone, c.mobile || '', c.address, (c.log && c.log.length ? c.log.map(n => `${fmtWhen(n.at)}${n.by ? ` ${n.by}` : ''}: ${n.text}`).join(' | ') : c.notes)])]));
+  $('#exportContacts').onclick = () => download(`forcevision-contacts${LIVE ? '' : '-sample'}.csv`, csv([['Company', 'Name', 'Title', 'Email', 'Office phone', 'Mobile', 'Address', 'Notes'], ...contacts.map(c => [c.company, c.name, c.title, c.email, fmtPhone(c.phone), fmtPhone(c.mobile || ''), fullAddress(c), (c.log && c.log.length ? c.log.map(n => `${fmtWhen(n.at)}${n.by ? ` ${n.by}` : ''}: ${n.text}`).join(' | ') : c.notes)])]));
 
   // ---------- Trello import (prototype: board JSON export, in memory, preview before saving) ----------
   const guessStage = name => {
