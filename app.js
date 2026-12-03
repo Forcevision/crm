@@ -171,7 +171,7 @@
     const label = { new: 'Connecting…', trying: 'Connecting…', requesting: 'Connecting…', recovering: 'Reconnecting…', ringing: callCtx.dir === 'in' ? 'Incoming call' : 'Ringing…', early: 'Ringing…', active: 'Connected', held: 'On hold', hangup: 'Call ended', destroy: 'Call ended' }[state] || state;
     const incoming = callCtx.dir === 'in' && state === 'ringing';
     const live = !['hangup', 'destroy'].includes(state);
-    const b = callBar(`<div class="call-main"><div class="call-who">${callCtx.dir === 'in' ? 'From ' : ''}${who}</div><div class="call-state"><span id="callStatus">${label}</span>${state === 'active' ? ` · <span id="callTime" class="num">${mmss(Date.now() - callStart)}</span>` : ''}${rec && state === 'active' ? ' · <span class="rec-dot">Recording</span>' : ''}</div>${rec && state === 'active' ? '<div class="call-from">Let the customer know the call is recorded</div>' : ''}<div class="call-from">${callCtx.dir === 'in' ? 'To' : 'From'} ForceVision <span class="num">${esc(prettyNum(phoneInfo ? phoneInfo.callerId : '+12898128904'))}</span></div></div>
+    const b = callBar(`<div class="call-main"><div class="call-who">${callCtx.dir === 'in' ? 'From ' : ''}${who}</div><div class="call-state"><span id="callStatus">${label}</span>${state === 'active' ? ` · <span id="callTime" class="num">${mmss(Date.now() - callStart)}</span>` : ''}${rec && state === 'active' ? ' · <span class="rec-dot">Recording</span>' : ''}</div>${rec && state === 'active' ? '<div class="call-from">Let the customer know the call is recorded</div>' : ''}<div class="call-from">${callCtx.dir === 'in' ? 'To' : 'From'} ForceVision <span class="num">${esc(prettyNum(phoneInfo ? phoneInfo.callerId : '+12899033954'))}</span></div></div>
       <div class="call-btns">${incoming ? '<button class="primary call-answer" id="callAnswer">Answer</button><button class="call-end" id="callEnd">Decline</button>' : live ? `<button class="secondary" id="callMute" aria-pressed="${muted}">${muted ? 'Unmute' : 'Mute'}</button><button class="secondary" id="callPadBtn" aria-expanded="false">Keypad</button><button class="call-end" id="callEnd">Hang up</button>` : '<button class="secondary" id="callClose">Close</button>'}</div>
       <div class="call-pad" id="callPad" hidden>${['1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '0', '#'].map(k => `<button class="secondary" data-dtmf="${k}">${k}</button>`).join('')}</div>`);
     const end = $('#callEnd'); if (end) end.onclick = () => { if (curCall && curCall.hangup) curCall.hangup(); else finishCall(); };
@@ -877,7 +877,7 @@
         ${isNew ? '<div class="field full"><label for="c-first">First note (optional)</label><textarea id="c-first" name="first"></textarea></div>' : ''}
       </form>
       <div class="actions"><button class="primary" id="saveContact">${isNew ? 'Create contact' : 'Save changes'}</button></div>
-      ${isNew ? '' : `${reachButtons(c) ? `<div class="actions reach">${reachButtons(c)}</div>${composeBox(c)}` : ''}<h3>Notes</h3>${noteList(c.log)}<div class="note-add"><input id="cNoteText" placeholder="Add a note" aria-label="Add a note"><button class="secondary" id="cAddNote">Add</button></div><h3>Attachments</h3><div id="cAttachList"><p class="empty">Loading files...</p></div><div class="note-add"><input type="file" id="cAttachFile" aria-label="Choose a file to attach"><button class="secondary" id="cAttachAdd">Attach file</button></div><h3>Deals</h3><ul class="list">${related.map(x => `<li class="row" data-deal="${x.id}"><div class="row-main"><div class="row-title">${esc(x.title)}</div><div class="row-sub num">${money(x.value)}</div></div><div class="row-meta">${x.archived ? '<span class="pill">Archived</span>' : stagePill(x.stage)}</div></li>`).join('') || '<li class="empty">No deals yet.</li>'}</ul>`}
+      ${isNew ? '' : `${reachButtons(c) ? `<div class="actions reach">${reachButtons(c)}</div>${composeBox(c)}` : ''}<h3>Notes</h3>${noteList(c.log)}<div class="note-add"><input id="cNoteText" placeholder="Add a note" aria-label="Add a note"><button class="secondary" id="cAddNote">Add</button></div><h3>Deals</h3><ul class="list">${related.map(x => `<li class="row" data-deal="${x.id}"><div class="row-main"><div class="row-title">${esc(x.title)}</div><div class="row-sub num">${money(x.value)}</div></div><div class="row-meta">${x.archived ? '<span class="pill">Archived</span>' : stagePill(x.stage)}</div></li>`).join('') || '<li class="empty">No deals yet.</li>'}</ul>`}
     `, isNew ? {} : { contact: c.id });
     $('#saveContact').onclick = async e => {
       const f = new FormData($('#contactForm'));
@@ -896,35 +896,7 @@
       if (c.email) wireCompose(null, c, () => openContact(c.id));
       $('#cAddNote').onclick = addC;
       $('#cNoteText').onkeydown = e => { if (e.key === 'Enter') addC(); };
-      wireAttachments(c);
     }
-  }
-
-  // ---------- Contact attachments ----------
-  // Files live in the private attachments bucket under <companyId>/contact-<id>/; rows in public.attachments say what belongs to whom.
-  function wireAttachments(c) {
-    const list = $('#cAttachList'); if (!list) return;
-    const human = n => n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : n > 1024 ? Math.round(n / 1024) + ' KB' : n + ' B';
-    const draw = rows => {
-      list.innerHTML = rows.length ? `<ul class="list">${rows.map(r => `<li class="row"><div class="row-main"><div class="row-title">${esc(r.name)}</div><div class="row-sub num">${human(r.size || 0)}</div></div><div class="row-meta"><button class="secondary" data-att-open="${r.id}">Open</button> <button class="secondary" data-att-del="${r.id}">Remove</button></div></li>`).join('')}</ul>` : '<p class="empty">No files attached yet.</p>';
-      list.querySelectorAll('[data-att-open]').forEach(b => b.onclick = async () => { const r = rows.find(k => k.id === +b.dataset.attOpen); const { data, error } = await sb.storage.from('attachments').createSignedUrl(r.path, 3600); if (error) return failed(error); window.open(data.signedUrl, '_blank'); });
-      list.querySelectorAll('[data-att-del]').forEach(b => b.onclick = async () => { const r = rows.find(k => k.id === +b.dataset.attDel); if (!confirm('Remove ' + r.name + '?')) return; const { error } = await sb.storage.from('attachments').remove([r.path]); if (error) return failed(error); const d = await sb.from('attachments').delete().eq('id', r.id); if (d.error) return failed(d.error); toast('File removed'); load(); });
-    };
-    const load = async () => { if (!LIVE) { draw([]); return; } const { data, error } = await sb.from('attachments').select('*').eq('contact_id', c.id).order('created_at'); if (error) { list.innerHTML = '<p class="empty">Files could not be loaded.</p>'; return; } draw(data || []); };
-    load();
-    const btn = $('#cAttachAdd'); if (btn) btn.onclick = async () => {
-      const f = $('#cAttachFile').files[0]; if (!f) { toast('Choose a file first'); return; }
-      if (!LIVE || !companyId) { toast('Not connected'); return; }
-      btn.disabled = true;
-      const safe = f.name.replace(/[^\w.\-]+/g, '_');
-      const path = `${companyId}/contact-${c.id}/${Date.now()}-${safe}`;
-      const up = await sb.storage.from('attachments').upload(path, f, { contentType: f.type || 'application/octet-stream' });
-      if (up.error) { btn.disabled = false; return failed(up.error); }
-      const ins = await sb.from('attachments').insert({ company_id: companyId, contact_id: c.id, path, name: f.name, size: f.size, mime: f.type || '', created_by: myEmail });
-      btn.disabled = false;
-      if (ins.error) return failed(ins.error);
-      toast('File attached'); load();
-    };
   }
 
   // ---------- Invoices ----------
