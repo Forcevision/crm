@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ForceVision - AI Monitoring Alert Setup</title>
+<style>
+  :root { --orange:#E88828; --charcoal:#2D2D2D; --gray:#6E6E6E; --light:#C8C8C8; --bg:#FBF3E7; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: Helvetica, Arial, sans-serif; color:var(--charcoal); background:#fff; }
+  .wrap { max-width: 680px; margin: 0 auto; padding: 20px 18px 40px; }
+  header { display:flex; align-items:center; gap:16px; }
+  header img { width:150px; height:auto; }
+  header .contact { color:var(--gray); font-size:13px; }
+  .rule { border:none; border-top:3px solid var(--orange); margin:14px 0 20px; }
+  h1 { font-size:26px; margin:6px 0 2px; }
+  .sub { color:var(--gray); font-size:16px; margin:0 0 12px; }
+  .intro { font-size:15px; line-height:1.5; }
+  h2 { color:var(--orange); font-size:18px; margin:26px 0 6px; }
+  .note { color:var(--gray); font-size:13px; font-style:italic; line-height:1.45; margin:2px 0 8px; }
+  label.f { display:block; font-size:14px; margin:10px 0 4px; }
+  input[type=text], input[type=email], input[type=tel], input[type=number], textarea {
+    width:100%; padding:9px 10px; font-size:15px; border:1px solid var(--light);
+    border-radius:6px; background:var(--bg); color:var(--charcoal); }
+  textarea { resize:vertical; }
+  .sit { display:flex; align-items:flex-start; gap:10px; padding:7px 0; border-bottom:1px solid #eee; }
+  .sit input[type=checkbox] { width:20px; height:20px; margin-top:2px; accent-color:var(--orange); flex:none; }
+  .sit .lbl { flex:1; font-size:15px; line-height:1.35; padding-top:2px; }
+  .sit .hrs { width:150px; flex:none; }
+  .sit .hrs input { padding:6px 8px; font-size:14px; }
+  .sit .hrs span { display:block; font-size:11px; color:var(--gray); margin-bottom:2px; }
+  .radios { display:flex; gap:22px; flex-wrap:wrap; margin:6px 0 4px; }
+  .radios label { font-size:15px; display:flex; align-items:center; gap:7px; }
+  .radios input { width:18px; height:18px; accent-color:var(--orange); }
+  .row2 { display:flex; gap:14px; }
+  .row2 > div { flex:1; }
+  button { background:var(--orange); color:#fff; border:none; border-radius:8px;
+    font-size:17px; padding:13px 26px; cursor:pointer; margin-top:26px; width:100%; }
+  button:disabled { opacity:.55; }
+  .err { color:#B00020; font-size:14px; margin-top:12px; display:none; }
+  .pilot { border:2px solid #C0272D; border-radius:8px; padding:12px 14px; margin-top:22px; }
+  .pilot h3 { color:#C0272D; margin:0 0 6px; font-size:16px; letter-spacing:.4px; }
+  .pilot p { margin:0; font-size:14px; line-height:1.5; }
+  footer { border-top:1px solid var(--light); margin-top:34px; padding-top:10px;
+    color:var(--gray); font-size:12px; text-align:center; line-height:1.6; }
+  #thanks { display:none; text-align:center; padding:40px 0 10px; }
+  #thanks h2 { color:var(--charcoal); font-size:22px; }
+  @media (max-width:520px){ .sit .hrs{ width:110px; } header img{ width:120px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <img src="https://forcevision.tail5f6771.ts.net:8443/fv-open/logo-email-e88828.png" alt="ForceVision">
+    <div class="contact">support@forcevision.ca<br>289-288-3954<br>forcevision.ca</div>
+  </header>
+  <hr class="rule">
+
+  <form id="f">
+    <h1>AI Monitoring Alert Setup</h1>
+    <p class="sub">What would you like the system to alert you for?</p>
+    <p class="intro">Your cameras watch around the clock, but the system only alerts you for the
+    situations you choose below. Tick what matters at your property, write the hours it applies,
+    and tell us who should receive the alerts. We set everything up with you during setup, and
+    every alert comes with a short clip of the event.</p>
+
+    <h2>1. Your property</h2>
+    <label class="f" for="property_name">Property name</label>
+    <input type="text" id="property_name" autocomplete="organization">
+    <label class="f" for="property_address">Property address</label>
+    <input type="text" id="property_address" autocomplete="street-address">
+    <div class="row2">
+      <div><label class="f" for="contact_name">Your name</label>
+      <input type="text" id="contact_name" autocomplete="name"></div>
+      <div><label class="f" for="contact_title">Your title</label>
+      <input type="text" id="contact_title"></div>
+    </div>
+    <div class="row2">
+      <div><label class="f" for="contact_phone">Phone</label>
+      <input type="tel" id="contact_phone" autocomplete="tel"></div>
+      <div><label class="f" for="contact_email">Email</label>
+      <input type="email" id="contact_email" autocomplete="email"></div>
+    </div>
+
+    <h2>2. Situations to alert for</h2>
+    <p class="note">Tick each situation you want an alert for. Beside it, write the hours it
+    applies, for example "7 PM to 7 AM", "after closing", or "24 hours". Leave the hours
+    blank if it applies at all times.</p>
+    <div id="situations"></div>
+    <div class="sit">
+      <input type="checkbox" id="other_on">
+      <div class="lbl">Other</div>
+      <div style="flex:1"><input type="text" id="other_situation" placeholder="Describe the situation"></div>
+    </div>
+
+    <h2>3. Where it applies</h2>
+    <label class="f">Which cameras or areas do these alerts apply to?</label>
+    <div class="radios">
+      <label><input type="radio" name="areas_scope" value="all" checked> All cameras</label>
+      <label><input type="radio" name="areas_scope" value="listed"> Only the areas listed below</label>
+    </div>
+    <textarea id="areas_detail" rows="2" placeholder="The areas, if only some apply"></textarea>
+
+    <h2>4. Who receives the alerts</h2>
+    <label class="f">First contact (alerted first, for example your guard or site contact)</label>
+    <input type="text" id="first_name" placeholder="Name">
+    <div class="row2">
+      <div><label class="f" for="first_phone">Phone (for text alerts)</label>
+      <input type="tel" id="first_phone"></div>
+      <div><label class="f" for="first_email">Email</label>
+      <input type="email" id="first_email"></div>
+    </div>
+    <label class="f" style="margin-top:16px">Second contact (alerted if the first does not respond)</label>
+    <input type="text" id="second_name" placeholder="Name">
+    <div class="row2">
+      <div><label class="f" for="second_phone">Phone (for text alerts)</label>
+      <input type="tel" id="second_phone"></div>
+      <div><label class="f" for="second_email">Email</label>
+      <input type="email" id="second_email"></div>
+    </div>
+    <label class="f" for="escalation_minutes">If the first contact does not respond, alert the second contact after how many minutes?</label>
+    <input type="number" id="escalation_minutes" min="1" max="240" style="width:140px">
+    <label class="f">How should alerts be sent?</label>
+    <div class="radios">
+      <label><input type="radio" name="send_via" value="text"> Text message</label>
+      <label><input type="radio" name="send_via" value="email"> Email</label>
+      <label><input type="radio" name="send_via" value="both" checked> Both</label>
+    </div>
+
+    <h2>5. The morning report</h2>
+    <p class="intro">Each morning the system sends a report of the night: what it saw, what it
+    alerted for, and the clips. Would you like to receive it?</p>
+    <div class="radios">
+      <label><input type="radio" name="morning_report" value="yes" checked> Yes, send the morning report</label>
+      <label><input type="radio" name="morning_report" value="no"> No</label>
+    </div>
+    <label class="f" for="report_email">Email address for the report</label>
+    <input type="email" id="report_email">
+
+    <h2>6. Anything else</h2>
+    <label class="f" for="anything_else">Any other situation you would like the system to watch for at your property?</label>
+    <textarea id="anything_else" rows="4"></textarea>
+
+    <p class="note" style="margin-top:18px">The system watches for people and vehicles in the areas you choose,
+    during the hours you choose. ForceVision sets up and manages the alert rules for you. To change
+    anything later, just ask us and we will make the change within 24 hours. Face recognition stays
+    off unless you ask for it in writing.</p>
+
+    <div class="pilot">
+      <h3>PILOT TEST</h3>
+      <p>This form is part of a 30-day pilot test. During the pilot the system is being set up
+      and tuned, and it is provided for evaluation only. It does not replace your existing
+      security, ForceVision does not guarantee that every event will be detected or alerted,
+      and your own security arrangements stay in place and stay responsible for responding
+      throughout the pilot.</p>
+    </div>
+
+    <button type="submit" id="send">Send to ForceVision</button>
+    <div class="err" id="err">Something went wrong and your form was not sent. Please try again, or call us at 289-288-3954.</div>
+  </form>
+
+  <div id="thanks">
+    <h2>Thank you.</h2>
+    <p class="intro">Your answers are with the ForceVision team. We will set up your alerts
+    with you and confirm them before the system goes live.</p>
+  </div>
+
+  <footer>
+    ForceVision - 2390 Prospect St, Burlington, ON L7R 2A8<br>
+    Constant Vigilance. Asset Protection.
+  </footer>
+</div>
+
+<script>
+  var SB_URL = 'https://hpwfkgoduruigsikqtre.supabase.co';
+  var SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imhwd2ZrZ29kdXJ1aWdzaWtxdHJlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU1NzQwNjcsImV4cCI6MjExMTE1MDA2N30._Is4TD8na5wFMqfnlF92nGA_pH45J313pPkXtcSGW-o';
+
+  var SITUATIONS = [
+    ['after_hours', 'Person on the property after closing hours'],
+    ['restricted_area', 'Person in a restricted area'],
+    ['loitering', 'Person staying in one place too long (loitering)'],
+    ['between_cars', 'Person moving between parked cars'],
+    ['face_covered', 'Person with their face covered (mask or hood up)'],
+    ['door_gate', 'Person at a door, gate or loading dock after hours'],
+    ['back_corridors', 'Person in back corridors or service hallways'],
+    ['fenced_area', 'Person inside a fenced or gated area'],
+    ['vehicle_restricted', 'Vehicle in a restricted area'],
+    ['vehicle_parked', 'Vehicle parked where it should not be'],
+    ['gathering', 'Several people gathering in one spot']
+  ];
+
+  var box = document.getElementById('situations');
+  SITUATIONS.forEach(function (s) {
+    var d = document.createElement('div');
+    d.className = 'sit';
+    d.innerHTML = '<input type="checkbox" id="sit_' + s[0] + '">' +
+      '<div class="lbl">' + s[1] + '</div>' +
+      '<div class="hrs"><span>Hours</span><input type="text" id="hrs_' + s[0] + '" placeholder="All times"></div>';
+    box.appendChild(d);
+  });
+
+  // Pre-fill from the link we sent this client: their property and contact
+  // details come from their CRM record, so they only choose their alerts.
+  var q = new URLSearchParams(location.search);
+  function fill(id, param) { var v = q.get(param); if (v) document.getElementById(id).value = v; }
+  fill('property_name', 'property');
+  fill('property_address', 'address');
+  fill('contact_name', 'name');
+  fill('contact_title', 'title');
+  fill('contact_phone', 'phone');
+  fill('contact_email', 'email');
+  fill('first_name', 'name');
+  fill('first_phone', 'phone');
+  fill('first_email', 'email');
+  fill('report_email', 'email');
+  var companyId = q.get('c');
+
+  function val(id) { return document.getElementById(id).value.trim(); }
+  function radio(name) { var el = document.querySelector('input[name="' + name + '"]:checked'); return el ? el.value : ''; }
+
+  document.getElementById('f').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var btn = document.getElementById('send');
+    var err = document.getElementById('err');
+    err.style.display = 'none';
+    btn.disabled = true;
+    btn.textContent = 'Sending...';
+
+    var sits = [];
+    SITUATIONS.forEach(function (s) {
+      if (document.getElementById('sit_' + s[0]).checked) {
+        sits.push({ key: s[0], label: s[1], hours: val('hrs_' + s[0]) });
+      }
+    });
+
+    var body = {
+      property_name: val('property_name'),
+      property_address: val('property_address'),
+      contact_name: val('contact_name'),
+      contact_title: val('contact_title'),
+      contact_phone: val('contact_phone'),
+      contact_email: val('contact_email'),
+      situations: sits,
+      other_situation: document.getElementById('other_on').checked ? val('other_situation') : '',
+      areas_scope: radio('areas_scope'),
+      areas_detail: val('areas_detail'),
+      first_name: val('first_name'),
+      first_phone: val('first_phone'),
+      first_email: val('first_email'),
+      second_name: val('second_name'),
+      second_phone: val('second_phone'),
+      second_email: val('second_email'),
+      escalation_minutes: val('escalation_minutes') ? parseInt(val('escalation_minutes'), 10) : null,
+      send_via: radio('send_via'),
+      morning_report: radio('morning_report') === 'yes',
+      report_email: val('report_email') || val('contact_email'),
+      anything_else: val('anything_else'),
+      source: 'web'
+    };
+    if (companyId && /^\d+$/.test(companyId)) body.company_id = parseInt(companyId, 10);
+
+    fetch(SB_URL + '/rest/v1/alert_setup_submissions', {
+      method: 'POST',
+      headers: {
+        'apikey': SB_KEY,
+        'Authorization': 'Bearer ' + SB_KEY,
+        'Content-Type': 'application/json',
+        'Prefer': 'return=minimal'
+      },
+      body: JSON.stringify(body)
+    }).then(function (r) {
+      if (!r.ok) throw new Error('send failed');
+      document.getElementById('f').style.display = 'none';
+      document.getElementById('thanks').style.display = 'block';
+      window.scrollTo(0, 0);
+    }).catch(function () {
+      err.style.display = 'block';
+      btn.disabled = false;
+      btn.textContent = 'Send to ForceVision';
+    });
+  });
+</script>
+</body>
+</html>
