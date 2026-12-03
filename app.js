@@ -358,7 +358,7 @@
     const due = open.filter(x => x.followUp && daysFrom(x.followUp) === 0);
     const upcoming = open.filter(x => x.followUp && daysFrom(x.followUp) > 0 && daysFrom(x.followUp) <= 7).sort((a, b) => a.followUp.localeCompare(b.followUp));
     const proposals = open.filter(x => x.stage === 'Proposal sent' || x.stage === 'Negotiation');
-        const pipelineValue = open.reduce((s, x) => s + x.value, 0);
+    const pipelineValue = open.reduce((s, x) => s + x.value, 0);
     const won = deals.filter(x => x.stage === 'Won' && !x.archived).reduce((s, x) => s + x.value, 0);
 
     const taskRow = x => {
@@ -718,7 +718,7 @@
         <div class="field full"><label for="m-cc">Cc (optional)</label><input id="m-cc" placeholder="Separate addresses with commas"></div>
         <div class="field full"><label for="m-subject">Subject</label><input id="m-subject"></div>
         <div class="field full"><label for="m-body">Message</label><textarea id="m-body" style="min-height:200px">${esc(`${firstName(c) ? `Hi ${firstName(c)},` : 'Hello,'}\n\n`)}</textarea></div>
-                <div class="field full"><label class="inline-check"><input type="checkbox" id="m-usesig" checked> Add my signature</label><div class="sig-preview" id="sigPreview">${sigHtml()}</div></div>
+        <div class="field full"><label class="inline-check"><input type="checkbox" id="m-usesig" checked> Add my signature</label><div class="sig-preview" id="sigPreview">${sigHtml()}</div></div>
         <div class="actions"><button class="primary" id="mSend">Send email</button><a class="secondary btn-link" id="mApp" href="#">Use my email app instead (not tracked)</a><button class="secondary" id="mSigBtn">My signature</button></div>
         <div id="sigBox" class="log-call" hidden>
           <div class="field full"><label id="sig-label">My signature</label><div id="sig-rich" class="sig-edit" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="sig-label">${sigHtml()}</div></div>
@@ -923,7 +923,7 @@
     // One clear action beside each field (existing contacts, stored value only): Call beside
     // a number, Email beside the email. They use the same data-call / data-compose hooks the
     // old button row used, so dialling, the tel: fallback and call-note logging are unchanged.
-    const callBtn = (kind, num) => isNew || !num ? '' : phoneOn ? `<button class="secondary" data-call data-kind="${kind}" data-num="${esc(num)}">Call</button>` : `<a class="secondary btn-link" data-call data-kind="${kind}" href="${esc(telHref(num))}">Call</a>`;
+    const callBtn = (kind, num) => isNew || !num ? '' : phoneOn ? `<button type="button" class="secondary" data-call data-kind="${kind}" data-num="${esc(num)}">Call</button>` : `<a class="secondary btn-link" data-call data-kind="${kind}" href="${esc(telHref(num))}">Call</a>`;
     const beside = (btn, input) => btn ? `<div class="with-btn">${input}${btn}</div>` : input;
     openDrawer(isNew ? 'New contact' : c.company, `
       ${isNew ? '' : stampLine(c)}
@@ -931,7 +931,7 @@
         <div class="field full"><label for="c-company">Company</label><input id="c-company" name="company" required value="${esc(c.company)}"></div>
         <div class="field"><label for="c-name">Decision-maker</label><input id="c-name" name="name" value="${esc(c.name)}"></div>
         <div class="field"><label for="c-title">Title</label><input id="c-title" name="title" value="${esc(c.title)}"></div>
-        <div class="field"><label for="c-email">Email</label>${beside(!isNew && c.email ? '<button class="secondary" data-compose>Email</button>' : '', `<input id="c-email" name="email" type="email" value="${esc(c.email)}">`)}</div>
+        <div class="field"><label for="c-email">Email</label>${beside(!isNew && c.email ? '<button type="button" class="secondary" data-compose>Email</button>' : '', `<input id="c-email" name="email" type="email" value="${esc(c.email)}">`)}</div>
         <div class="field"><label for="c-phone">Office phone</label>${beside(callBtn('office', c.phone), `<input id="c-phone" name="phone" type="tel" value="${esc(fmtPhone(c.phone))}" placeholder="(905) 555-0100 ext. 204">`)}</div>
         <div class="field"><label for="c-mobile">Mobile</label>${beside(callBtn('mobile', c.mobile), `<input id="c-mobile" name="mobile" type="tel" value="${esc(fmtPhone(c.mobile || ''))}">`)}</div>
         <div class="field full"><label for="c-address">Street address</label><input id="c-address" name="address" value="${esc(c.address)}"></div>
@@ -944,6 +944,8 @@
       ${isNew ? '' : `${composeBox(c)}<h3>Notes</h3>${noteList(c.log)}<div class="note-add"><input id="cNoteText" placeholder="Add a note" aria-label="Add a note"><button class="secondary" id="cAddNote">Add</button></div><h3>Attachments</h3><div id="cAttachList"><p class="empty">Loading files...</p></div><div class="note-add"><input type="file" id="cAttachFile" aria-label="Choose a file to attach"><button class="secondary" id="cAttachAdd">Attach file</button></div><h3>Deals</h3><ul class="list">${related.map(x => `<li class="row" data-deal="${x.id}"><div class="row-main"><div class="row-title">${esc(x.title)}</div><div class="row-sub num">${money(x.value)}</div></div><div class="row-meta">${x.archived ? '<span class="pill">Archived</span>' : stagePill(x.stage)}</div></li>`).join('') || '<li class="empty">No deals yet.</li>'}</ul>`}
     `, isNew ? {} : { contact: c.id });
     wirePhoneFormat($('#drawerBody'));
+    // The Call and Email buttons sit inside this form; never let a click submit it (a submit reloads the page and looks like a crash).
+    $('#contactForm').addEventListener('submit', e => e.preventDefault());
     $('#saveContact').onclick = async e => {
       const f = new FormData($('#contactForm'));
       const v = Object.fromEntries(['company', 'name', 'title', 'email', 'phone', 'mobile', 'address', 'city', 'province', 'postalCode'].map(k => [k, String(f.get(k)).trim()]));
@@ -1078,7 +1080,7 @@
     const locked = v.status === 'Paid' || v.status === 'Void', dis = locked ? 'disabled' : '';
     const itemRow = i => `<div class="inv-item"><input class="it-desc" aria-label="Description" placeholder="Description" value="${esc(i.desc)}" ${dis}><input class="it-qty" aria-label="Quantity" placeholder="Qty" type="number" min="0" step="any" value="${esc(i.qty)}" ${dis}><input class="it-price" aria-label="Unit price" placeholder="Unit price" type="number" min="0" step="0.01" value="${esc(i.price)}" ${dis}><span class="it-total num"></span>${locked ? '<span></span>' : '<button type="button" class="icon it-del" aria-label="Remove line" title="Remove line">✕</button>'}</div>`;
     openDrawer(rec ? `Invoice ${rec.number}` : 'New invoice', `
-          <p class="draft-meta">${deal ? esc(deal.title) + ' · ' : ''}${rec ? `${invPill(rec)}${rec.createdAt ? ` · created ${fmtWhen(rec.createdAt)}${rec.createdBy ? ` by ${esc(nameOf(rec.createdBy))}` : ''}` : ''}${rec.sentAt ? ` · sent ${fmtWhen(rec.sentAt)}` : ''}${rec.paidAt ? ` · paid ${fmtWhen(rec.paidAt)}` : ''}` : 'The invoice number is given when you save.'}</p>
+      <p class="draft-meta">${deal ? esc(deal.title) + ' · ' : ''}${rec ? `${invPill(rec)}${rec.createdAt ? ` · created ${fmtWhen(rec.createdAt)}${rec.createdBy ? ` by ${esc(nameOf(rec.createdBy))}` : ''}` : ''}${rec.sentAt ? ` · sent ${fmtWhen(rec.sentAt)}` : ''}${rec.paidAt ? ` · paid ${fmtWhen(rec.paidAt)}` : ''}` : 'The invoice number is given when you save.'}</p>
       ${invSettings.hstNumber ? '' : '<p class="arch-note">No HST registration number in Invoice settings, so it is left off the invoice.</p>'}
       ${v.status === 'Void' ? '<p class="arch-note">This invoice is void. It is kept for the record.</p>' : ''}
       ${connectBox()}
