@@ -257,7 +257,7 @@
       anything_else: val('anything_else'),
       source: 'web'
     };
-    if (companyId && /^\d+$/.test(companyId)) body.company_id = parseInt(companyId, 10);
+    if (companyId && /^\d+$/.test(companyId)) body.contact_id = parseInt(companyId, 10);
 
     fetch(SB_URL + '/rest/v1/alert_setup_submissions', {
       method: 'POST',
