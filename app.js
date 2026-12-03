@@ -292,9 +292,9 @@
     const ctx = callCtx, talked = callStart ? Date.now() - callStart : 0;
     const failedOut = ctx.dir === 'out' && !talked && (!ctx.rang || (/^(4\d\d|5\d\d|6\d\d)\b/.test(ctx.why || '') && !/^(408|480|486|487|603)\b/.test(ctx.why || '')));
     callCtx = null; curCall = null; callStart = 0; muted = false;
-    callBar(`<div class="call-main"><div class="call-who">${ctx.name ? esc(ctx.name) : `<span class="num">${esc(prettyNum(ctx.number))}</span>`}</div><div class="call-state">${talked ? `Call ended · ${durText(talked)}` : ctx.dir === 'in' ? 'Missed call' : failedOut ? 'Did not go through' : 'No answer'}</div></div><div class="call-btns"><button class="secondary" id="callClose">Close</button></div>`);
+    callBar(`<div class="call-main"><div class="call-who">${ctx.name ? esc(ctx.name) : `<span class="num">${esc(prettyNum(ctx.number))}</span>`}</div><div class="call-state">${talked ? `Call ended · ${durText(talked)}` : ctx.dir === 'in' ? 'Missed call' : failedOut ? `Did not go through${ctx.why ? ` (${esc(ctx.why)})` : ''}` : 'No answer'}</div></div><div class="call-btns"><button class="secondary" id="callClose">Close</button></div>`);
     $('#callClose').onclick = () => callBar('');
-    const line = `${ctx.dir === 'in' ? 'Incoming call' : 'Call'}${ctx.name ? (ctx.dir === 'in' ? ' from ' : ' to ') + ctx.name : ''} ${ctx.dir === 'in' ? 'on' : 'at'} ${prettyNum(ctx.number)}${ctx.ext ? ` ext. ${ctx.ext}` : ''}${ctx.kind === 'mobile' ? ' (mobile)' : ''} · ${talked ? durText(talked) : ctx.dir === 'in' ? 'missed' : failedOut ? 'did not go through' : 'no answer'}`;
+    const line = `${ctx.dir === 'in' ? 'Incoming call' : 'Call'}${ctx.name ? (ctx.dir === 'in' ? ' from ' : ' to ') + ctx.name : ''} ${ctx.dir === 'in' ? 'on' : 'at'} ${prettyNum(ctx.number)}${ctx.ext ? ` ext. ${ctx.ext}` : ''}${ctx.kind === 'mobile' ? ' (mobile)' : ''} · ${talked ? durText(talked) : ctx.dir === 'in' ? 'missed' : failedOut ? `did not go through${ctx.why ? ` (${ctx.why})` : ''}` : 'no answer'}`;
     const x = ctx.dealId ? deals.find(z => z.id === ctx.dealId) : null;
     const c = ctx.contactId ? contacts.find(k => k.id === ctx.contactId) : null;
     if (x) { note(x, line); saveDeal(x); }
