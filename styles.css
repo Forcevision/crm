@@ -330,3 +330,7 @@ button.danger{color:var(--red);border-color:#f6cfc8}
 .rec-dot::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#e5484d;margin-right:5px;vertical-align:1px}
 .rec-play{display:block;margin-top:6px;padding:4px 10px;font-size:13px}
 .rec-audio{display:block;width:100%;max-width:320px;margin-top:6px;height:36px}
+
+.with-btn{display:flex;gap:8px}
+.with-btn input{flex:1;min-width:0}
+.with-btn .secondary{white-space:nowrap}
