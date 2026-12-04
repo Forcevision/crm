@@ -5,7 +5,7 @@
   const DAY = 86400000;
   // Stage reminders: a deal with no update for this many days in its stage emails its owner (weekdays, 8 AM). Keep in step with STAGE_DAYS in supabase/functions/notify.
   const STAGE_DAYS = { 'New lead': 2, 'Contacted': 4, 'Site visit': 3, 'Proposal sent': 3, 'Negotiation': 5 };
-  const APP_VERSION = '20261204f'; // must match app.js?v= in index.html; used by the self-update check
+  const APP_VERSION = '20261204g'; // must match app.js?v= in index.html; used by the self-update check
   let TEAM = ['Zoltan', 'Motasim', 'Maham'];
   let CO = 'ForceVision', companyId = null, myCompanies = [], members = []; // signed in: the company being viewed and its team
   const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -599,8 +599,8 @@
 
   function render() {
     document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('active', b.dataset.view === view));
-    $('#viewTitle').textContent = { today: 'Today', pipeline: 'Pipeline', contacts: 'Contacts', assistant: 'Sales Assistant', reports: 'Reports', calendar: 'Calendar', invoices: 'Invoices', alertforms: 'Alert Forms', startupforms: 'Start-Up Forms', ratings: 'Ratings' }[view];
-    ({ today: renderToday, pipeline: renderPipeline, contacts: renderContacts, assistant: renderAssistant, reports: renderReports, calendar: renderCalendar, invoices: renderInvoices, alertforms: renderAlertForms, startupforms: renderStartUpForms, ratings: renderRatings })[view]();
+    $('#viewTitle').textContent = { today: 'Today', pipeline: 'Pipeline', contacts: 'Contacts', applicants: 'Applicants', assistant: 'Sales Assistant', reports: 'Reports', calendar: 'Calendar', invoices: 'Invoices', alertforms: 'Alert Forms', startupforms: 'Start-Up Forms', ratings: 'Ratings' }[view];
+    ({ today: renderToday, pipeline: renderPipeline, contacts: renderContacts, applicants: renderApplicants, assistant: renderAssistant, reports: renderReports, calendar: renderCalendar, invoices: renderInvoices, alertforms: renderAlertForms, startupforms: renderStartUpForms, ratings: renderRatings })[view]();
   }
 
   // ---------- Alert setup forms ----------
@@ -781,6 +781,89 @@
     const mine = ratings.filter(s => s.contact_id === c.id);
     box.innerHTML = mine.length ? `<ul class="list">${mine.map(s => `<li class="row" data-cr="${s.id}"><div class="row-main"><div class="row-title">${RATING_FACES[s.rating] || ''} ${esc(RATING_LABELS[s.rating] || s.rating_label || '')}</div><div class="row-sub">${s.topic ? `${esc(s.topic)} · ` : ''}${s.comment ? `“${esc(s.comment)}” · ` : ''}${fmtWhen(s.created_at)}</div></div><div class="row-meta"><span class="pill">${s.rating}/5</span></div></li>`).join('')}</ul>` : '<p class="empty">No ratings yet. Send this client their rating link below.</p>';
     box.querySelectorAll('[data-cr]').forEach(li => li.onclick = () => openRating(li.dataset.cr));
+  }
+
+  // ---------- Applicants ----------
+  // People who applied for a job. Hiring lives in the CRM (not a separate
+  // system): the team tracks each applicant's stage here and sends the
+  // decision email from the applicant's record, from their own mailbox,
+  // through the same notify path as every other CRM email.
+  const APPLICANT_STAGES = ['Applied', 'Interview', 'References', 'Decision sent', 'Hired', 'Not moving forward'];
+  let applicants = [], applicantsLoaded = false, apQuery = '';
+  async function loadApplicants() {
+    if (!LIVE) {
+      applicants = [
+        { id: 1, name: 'Jordan Ellis (sample)', email: 'jordan@example.com', phone: '(555) 010-4001', role: 'Sales Trainee', stage: 'Interview', notes: 'Met at a job fair.', decision_emailed_at: null, created_at: stamp() },
+        { id: 2, name: 'Casey Nguyen (sample)', email: '', phone: '(555) 010-4002', role: 'Installer', stage: 'Applied', notes: '', decision_emailed_at: null, created_at: stamp() },
+      ];
+      applicantsLoaded = true; return;
+    }
+    const { data, error } = await sb.from('applicants').select('*').order('created_at', { ascending: false });
+    if (error) { toast('Could not load applicants'); return; }
+    applicants = data || []; applicantsLoaded = true;
+  }
+  function applicantRowsHtml() {
+    const q = apQuery.trim().toLowerCase();
+    const list = applicants.filter(a => !q || [a.name, a.email, a.phone, a.role, a.stage].join(' ').toLowerCase().includes(q));
+    return list.map(a => `<li class="row" data-ap="${a.id}"><div class="row-main"><div class="row-title">${esc(a.name || 'Unnamed applicant')}</div><div class="row-sub">${esc(a.role || '')}${a.email ? ` · ${esc(a.email)}` : ''}${a.decision_emailed_at ? ` · decision emailed ${fmtWhen(a.decision_emailed_at)}` : ''}</div></div><div class="row-meta"><span class="pill">${esc(a.stage || 'Applied')}</span></div></li>`).join('') || `<li class="empty">${q ? 'No applicants match your search.' : 'No applicants yet. Add the first one with the button above.'}</li>`;
+  }
+  function wireApplicantRows() { document.querySelectorAll('#apList [data-ap]').forEach(li => li.onclick = () => openApplicant(+li.dataset.ap)); }
+  function renderApplicants() {
+    const v = $('#view');
+    if (!applicantsLoaded) { v.innerHTML = '<p class="empty">Loading applicants...</p>'; loadApplicants().then(() => { if (view === 'applicants') renderApplicants(); }); return; }
+    v.innerHTML = `<div class="toolbar"><p>${applicants.length} applicant${applicants.length === 1 ? '' : 's'}</p><div class="toolbar-actions"><button class="secondary" id="newApplicant">+ New applicant</button></div></div>
+      <div class="field full" style="margin-bottom:12px"><label for="apSearch">Search applicants</label><input id="apSearch" type="search" placeholder="Name, email, role or stage" value="${esc(apQuery)}"></div>
+      <div class="panel"><ul class="list" id="apList">${applicantRowsHtml()}</ul></div>`;
+    $('#newApplicant').onclick = () => openApplicant(null);
+    $('#apSearch').oninput = e => { apQuery = e.target.value; $('#apList').innerHTML = applicantRowsHtml(); wireApplicantRows(); };
+    wireApplicantRows();
+  }
+  function openApplicant(id) {
+    const isNew = id == null;
+    const a = isNew ? { name: '', email: '', phone: '', role: '', stage: 'Applied', notes: '', decision_emailed_at: null } : applicants.find(z => z.id === id);
+    if (!a) return;
+    openDrawer(isNew ? 'New applicant' : (a.name || 'Applicant'), `
+      ${connectBox()}
+      <form id="applicantForm" class="fields">
+        <div class="field"><label for="ap-name">Name</label><input id="ap-name" name="name" value="${esc(a.name)}"></div>
+        <div class="field"><label for="ap-role">Role applied for</label><input id="ap-role" name="role" value="${esc(a.role)}" placeholder="Sales Trainee"></div>
+        <div class="field"><label for="ap-email">Email</label><input id="ap-email" name="email" type="email" value="${esc(a.email)}"></div>
+        <div class="field"><label for="ap-phone">Phone</label><input id="ap-phone" name="phone" type="tel" value="${esc(a.phone)}"></div>
+        <div class="field full"><label for="ap-stage">Stage</label><select id="ap-stage" name="stage">${APPLICANT_STAGES.map(s => `<option value="${esc(s)}" ${s === a.stage ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></div>
+        <div class="field full"><label for="ap-notes">Notes</label><textarea id="ap-notes" name="notes">${esc(a.notes)}</textarea></div>
+      </form>
+      ${a.decision_emailed_at ? `<p class="draft-meta">Decision email sent ${fmtWhen(a.decision_emailed_at)}.</p>` : ''}
+      <div class="actions"><button class="primary" id="apSave">${isNew ? 'Add applicant' : 'Save changes'}</button>${!isNew && a.email ? '<button class="secondary" id="apSendDecision">Send decision email</button>' : ''}</div>
+      ${!isNew && !a.email ? '<p class="draft-meta">Add an email address to send the decision email.</p>' : ''}
+    `);
+    $('#applicantForm').addEventListener('submit', e => e.preventDefault());
+    $('#apSave').onclick = async e => {
+      const f = new FormData($('#applicantForm'));
+      const v = { name: String(f.get('name')).trim(), email: String(f.get('email')).trim(), phone: String(f.get('phone')).trim(), role: String(f.get('role')).trim(), stage: String(f.get('stage')), notes: String(f.get('notes')).trim() };
+      if (!v.name) { $('#ap-name').focus(); toast('Add the applicant\u2019s name'); return; }
+      if (LIVE) {
+        e.target.disabled = true;
+        if (isNew) { try { const [newId] = await insertRows('applicants', [v]); a.id = newId; } catch (err) { e.target.disabled = false; return failed(err); } }
+        else { const { error } = await sb.from('applicants').update(v).eq('id', a.id); if (error) { e.target.disabled = false; return failed(error); } }
+      } else if (isNew) a.id = ++uid;
+      Object.assign(a, v);
+      if (isNew) applicants.unshift(a);
+      toast(isNew ? 'Applicant added' : 'Saved'); closeDrawer(); renderApplicants();
+    };
+    const sendBtn = $('#apSendDecision');
+    if (sendBtn) {
+      wireConnect(() => sendBtn.click());
+      sendBtn.onclick = async () => {
+        const first = firstName(a) || 'there';
+        const role = (a.role || '').trim() || 'sales';
+        const body = `Hello ${first},\nThank you for applying for the ${role} position and for the time you took to speak with us.\nWe have decided to move forward in another direction for this role. This was not an easy decision, and we will keep your information on file should a suitable opening come up.\nWe wish you every success in your search.\nBest regards`;
+        const n = await sendEmail(sendBtn, null, null, { company_id: companyId, to: a.email, cc: '', subject: 'Thank you for applying', text: `${body}\n\n${sigText()}`, html: `${bodyHtml(body)}<br>${sigHtml()}` });
+        if (!n) return;
+        a.stage = 'Decision sent'; a.decision_emailed_at = stamp();
+        if (LIVE) { const { error } = await sb.from('applicants').update({ stage: a.stage, decision_emailed_at: a.decision_emailed_at }).eq('id', a.id); if (error) failed(error); }
+        toast(`Decision email sent to ${a.name || a.email}`); closeDrawer(); renderApplicants();
+      };
+    }
   }
 
   // ---------- Form PDFs ----------
