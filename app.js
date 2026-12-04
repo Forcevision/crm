@@ -5,7 +5,7 @@
   const DAY = 86400000;
   // Stage reminders: a deal with no update for this many days in its stage emails its owner (weekdays, 8 AM). Keep in step with STAGE_DAYS in supabase/functions/notify.
   const STAGE_DAYS = { 'New lead': 2, 'Contacted': 4, 'Site visit': 3, 'Proposal sent': 3, 'Negotiation': 5 };
-  const APP_VERSION = '20261204g'; // must match app.js?v= in index.html; used by the self-update check
+  const APP_VERSION = '20261204h'; // must match app.js?v= in index.html; used by the self-update check
   let TEAM = ['Zoltan', 'Motasim', 'Maham'];
   let CO = 'ForceVision', companyId = null, myCompanies = [], members = []; // signed in: the company being viewed and its team
   const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -545,6 +545,7 @@
         <div class="field full"><label>To</label><div class="static">${esc(c.name)} &lt;${esc(dr.to)}&gt;</div></div>
         <div class="field full"><label for="dr-subject">Subject</label><input id="dr-subject" value="${esc(dr.subject)}"></div>
         <div class="field full"><label for="dr-body">Message</label><textarea id="dr-body" style="min-height:340px">${esc(dr.text)}</textarea></div>
+        ${attachBox('dr')}
       </div>
       <div class="actions"><button class="primary" id="sendDraft">Send from CRM</button><a class="secondary btn-link" id="mailDraft" href="${esc(mailHref(dr.to, dr.subject, dr.text))}">Open in email</a><button class="secondary" id="copyDraft">Copy draft</button><button class="secondary" id="logSent">I sent it — log it</button><button class="secondary" id="backDeal">Open deal</button></div>`);
     const syncMail = () => { $('#mailDraft').href = mailHref(dr.to, $('#dr-subject').value, $('#dr-body').value); };
@@ -558,8 +559,10 @@
     $('#logSent').onclick = () => { note(x, `Follow-up email sent: "${$('#dr-subject').value}"`); x.followUp = d(3); x.nextAction = 'Check for reply'; delete x.draft; saveDeal(x); toast('Logged · reply check in 3 days'); closeDrawer(); render(); };
     $('#backDeal').onclick = () => openDeal(x.id);
     wireConnect(() => $('#sendDraft').click());
+    wireAttach('dr');
     $('#sendDraft').onclick = async e => {
-      const n = await sendEmail(e.target, x, c, { to: dr.to, cc: '', subject: $('#dr-subject').value.trim(), text: $('#dr-body').value });
+      const atts = await collectAttachments('dr'); if (atts === false) return;
+      const n = await sendEmail(e.target, x, c, { to: dr.to, cc: '', subject: $('#dr-subject').value.trim(), text: $('#dr-body').value, ...(atts ? { attachments: atts } : {}) });
       if (!n) return;
       x.followUp = d(3); x.nextAction = 'Check for reply'; delete x.draft; saveDeal(x); closeDrawer(); render();
     };
@@ -833,6 +836,7 @@
         <div class="field full"><label for="ap-notes">Notes</label><textarea id="ap-notes" name="notes">${esc(a.notes)}</textarea></div>
       </form>
       ${a.decision_emailed_at ? `<p class="draft-meta">Decision email sent ${fmtWhen(a.decision_emailed_at)}.</p>` : ''}
+      ${!isNew && a.email ? attachBox('ap') : ''}
       <div class="actions"><button class="primary" id="apSave">${isNew ? 'Add applicant' : 'Save changes'}</button>${!isNew && a.email ? '<button class="secondary" id="apSendDecision">Send decision email</button>' : ''}</div>
       ${!isNew && !a.email ? '<p class="draft-meta">Add an email address to send the decision email.</p>' : ''}
     `);
@@ -853,11 +857,13 @@
     const sendBtn = $('#apSendDecision');
     if (sendBtn) {
       wireConnect(() => sendBtn.click());
+      wireAttach('ap');
       sendBtn.onclick = async () => {
+        const atts = await collectAttachments('ap'); if (atts === false) return;
         const first = firstName(a) || 'there';
         const role = (a.role || '').trim() || 'sales';
         const body = `Hello ${first},\nThank you for applying for the ${role} position and for the time you took to speak with us.\nWe have decided to move forward in another direction for this role. This was not an easy decision, and we will keep your information on file should a suitable opening come up.\nWe wish you every success in your search.\nBest regards`;
-        const n = await sendEmail(sendBtn, null, null, { company_id: companyId, to: a.email, cc: '', subject: 'Thank you for applying', text: `${body}\n\n${sigText()}`, html: `${bodyHtml(body)}<br>${sigHtml()}` });
+        const n = await sendEmail(sendBtn, null, null, { company_id: companyId, to: a.email, cc: '', subject: 'Thank you for applying', text: `${body}\n\n${sigText()}`, html: `${bodyHtml(body)}<br>${sigHtml()}`, ...(atts ? { attachments: atts } : {}) });
         if (!n) return;
         a.stage = 'Decision sent'; a.decision_emailed_at = stamp();
         if (LIVE) { const { error } = await sb.from('applicants').update({ stage: a.stage, decision_emailed_at: a.decision_emailed_at }).eq('id', a.id); if (error) failed(error); }
@@ -1097,6 +1103,43 @@
       <div class="actions"><button class="primary" id="mbConnect">Connect my mailbox</button></div>
     </div>`;
   const firstName = c => String(c.name || '').trim().split(/\s+/)[0];
+  // ---------- Email attachments ----------
+  // Every email composer gets the same "Attach files" control. Files are read
+  // in the browser and sent inline (base64) with the notify 'email' action;
+  // the function turns them into real MIME attachments. State is keyed by the
+  // control's prefix (m = compose box, dr = deal draft, ap = applicant), and
+  // wiring a composer resets its list, so a reopened composer starts empty.
+  const ATT_MAX_TOTAL = 10 * 1024 * 1024; // 10 MB across all attached files
+  const attState = {};
+  const attHuman = n => n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : n > 1024 ? Math.round(n / 1024) + ' KB' : n + ' B';
+  const attachBox = p => `<div class="field full"><label for="${p}-attach">Attach files (optional, 10 MB total)</label><input type="file" id="${p}-attach" multiple><div id="${p}-attachList"></div></div>`;
+  function wireAttach(p) {
+    const inp = document.getElementById(`${p}-attach`); if (!inp) return;
+    attState[p] = [];
+    const draw = () => {
+      const list = document.getElementById(`${p}-attachList`); if (!list) return;
+      list.innerHTML = attState[p].map((f, i) => `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:3px 0"><span>${esc(f.name)} · ${attHuman(f.size)}</span><button type="button" class="secondary" data-att-rm="${i}">Remove</button></div>`).join('');
+      list.querySelectorAll('[data-att-rm]').forEach(b => b.onclick = () => { attState[p].splice(+b.dataset.attRm, 1); draw(); });
+    };
+    inp.onchange = () => { attState[p] = attState[p].concat([...inp.files]); inp.value = ''; draw(); };
+    draw();
+  }
+  const fileToB64 = f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = () => rej(new Error('read failed')); r.readAsDataURL(f); });
+  // Null when nothing is attached (the send payload stays exactly as before),
+  // false after a toast when the files cannot go (the caller must not send),
+  // else the attachments array for the notify 'email' action.
+  async function collectAttachments(p) {
+    const files = attState[p] || [];
+    if (!files.length) return null;
+    const total = files.reduce((s, f) => s + f.size, 0);
+    if (total > ATT_MAX_TOTAL) { toast(`Those files add up to ${attHuman(total)}. The limit is 10 MB in total. Remove one and try again.`); return false; }
+    const out = [];
+    for (const f of files) {
+      try { out.push({ filename: f.name, content_type: f.type || 'application/octet-stream', content_base64: await fileToB64(f) }); }
+      catch { toast(`Could not read "${f.name}". Remove it and try again.`); return false; }
+    }
+    return out;
+  }
   const composeBox = c => !c.email ? '' : `<div id="mailBox" class="log-call" hidden>
       ${connectBox()}
       <div id="mailForm" class="mail-form">
@@ -1106,6 +1149,7 @@
         <div class="field full"><label for="m-subject">Subject</label><input id="m-subject"></div>
         <div class="field full"><label for="m-body">Message</label><textarea id="m-body" style="min-height:200px">${esc(`${firstName(c) ? `Hi ${firstName(c)},` : 'Hello,'}\n\n`)}</textarea></div>
         <div class="field full"><label class="inline-check"><input type="checkbox" id="m-usesig" checked> Add my signature</label><div class="sig-preview" id="sigPreview">${sigHtml()}</div></div>
+        ${attachBox('m')}
         <div class="actions"><button class="primary" id="mSend">Send email</button><a class="secondary btn-link" id="mApp" href="#">Use my email app instead (not tracked)</a><button class="secondary" id="mSigBtn">My signature</button></div>
         <div id="sigBox" class="log-call" hidden>
           <div class="field full"><label id="sig-label">My signature</label><div id="sig-rich" class="sig-edit" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="sig-label">${sigHtml()}</div></div>
@@ -1159,6 +1203,7 @@
       box.scrollIntoView({ block: 'nearest' }); focus();
     });
     wireConnect(() => $('#m-subject').focus());
+    wireAttach('m');
     $('#sig-rich').addEventListener('paste', e => { const h = e.clipboardData && e.clipboardData.getData('text/html'); if (!h) return; e.preventDefault(); document.execCommand('insertHTML', false, cleanHtml(h)); });
     $('#mSigBtn').onclick = () => { $('#sigBox').hidden = !$('#sigBox').hidden; if (!$('#sigBox').hidden) $('#sig-rich').focus(); };
     $('#sigSave').onclick = async e => {
@@ -1172,7 +1217,8 @@
     $('#m-usesig').onchange = e => { $('#sigPreview').hidden = !e.target.checked; };
     $('#mSend').onclick = async e => {
       const body = $('#m-body').value.replace(/\s+$/, ''), sig = $('#m-usesig').checked;
-      const n = await sendEmail(e.target, x, c, { to: $('#m-to').value, cc: $('#m-cc').value, subject: $('#m-subject').value.trim(), text: sig ? `${body}\n\n${sigText()}` : body, html: `${bodyHtml(body)}${sig ? `<br>${sigHtml()}` : ''}` });
+      const atts = await collectAttachments('m'); if (atts === false) return;
+      const n = await sendEmail(e.target, x, c, { to: $('#m-to').value, cc: $('#m-cc').value, subject: $('#m-subject').value.trim(), text: sig ? `${body}\n\n${sigText()}` : body, html: `${bodyHtml(body)}${sig ? `<br>${sigHtml()}` : ''}`, ...(atts ? { attachments: atts } : {}) });
       if (n) { render(); after(); }
     };
   }
