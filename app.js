@@ -1245,7 +1245,9 @@
         const url = `https://forcevision.github.io/crm/rate.html?${q.toString()}`;
         const greet = firstName(c) ? `Hi ${firstName(c)},` : 'Hello,';
         const text = `${greet}\n\nThank you for your time. We would love to know how we did.\n\nRate your ${topic}: ${url}\n\nIt takes a few seconds. Tap a face, and you are done.\n\n${sigText()}`;
-        const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.45">${esc(greet)}<br><br>Thank you for your time. We would love to know how we did.<br><br><a href="${url}">Rate your ${topic}</a><br><br>It takes a few seconds. Tap a face, and you are done.</div><br>${sigHtml()}`;
+        const faceUrl = n => { const qq = new URLSearchParams({ c: c.id, name: c.name || '', client: c.company || '', t: topic, r: n }); return `https://forcevision.github.io/crm/rate.html?${qq.toString()}`; };
+        const facesHtml = [[1, '😡', 'Terrible'], [2, '🙁', 'Bad'], [3, '😐', 'OK'], [4, '😀', 'Great'], [5, '🤩', 'Amazing']].map(([n, e, l]) => `<td align="center" style="padding:0 7px"><a href="${faceUrl(n)}" style="text-decoration:none"><span style="font-size:38px;line-height:1.25">${e}</span><br><span style="font-size:12px;color:#78909C">${l}</span></a></td>`).join('');
+        const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.45;color:#2D2D2D">${esc(greet)}<br><br>Thank you for your time. We would love to know how we did.<br><br><table role="presentation" cellpadding="0" cellspacing="0" align="center"><tr>${facesHtml}</tr></table><br>Tap a face to rate your ${esc(topic)}. You can add a comment on the page that opens.</div><br>${sigHtml()}`;
         const n = await sendEmail(rsBtn, null, c, { to: c.email, cc: '', subject: `How was your ${topic}?`, text, html });
         if (n) openContact(c.id);
       };
