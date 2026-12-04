@@ -448,7 +448,6 @@
     return ({ 'New lead': `Call to introduce ${CO} and qualify the site`, 'Contacted': 'Book the site visit', 'Site visit': 'Confirm visit time and who will attend', 'Proposal sent': 'Check the proposal arrived and ask for questions', 'Negotiation': 'Answer the open point and propose a decision date' })[x.stage] || x.nextAction;
   }
   function draftFor(x) {
-
     const c = contactOf(x); const first = (c.name || '').split(' ')[0] || 'there';
     const lastNote = x.notes.length ? x.notes[x.notes.length - 1].text : '';
     const body = {
@@ -547,8 +546,8 @@
 
   function render() {
     document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('active', b.dataset.view === view));
-    $('#viewTitle').textContent = { today: 'Today', pipeline: 'Pipeline', contacts: 'Contacts', assistant: 'Sales Assistant', reports: 'Reports', calendar: 'Calendar', invoices: 'Invoices', alertforms: 'Alert Forms', startupforms: 'Start-Up Forms' }[view];
-    ({ today: renderToday, pipeline: renderPipeline, contacts: renderContacts, assistant: renderAssistant, reports: renderReports, calendar: renderCalendar, invoices: renderInvoices, alertforms: renderAlertForms, startupforms: renderStartUpForms })[view]();
+    $('#viewTitle').textContent = { today: 'Today', pipeline: 'Pipeline', contacts: 'Contacts', assistant: 'Sales Assistant', reports: 'Reports', calendar: 'Calendar', invoices: 'Invoices', alertforms: 'Alert Forms', startupforms: 'Start-Up Forms', ratings: 'Ratings' }[view];
+    ({ today: renderToday, pipeline: renderPipeline, contacts: renderContacts, assistant: renderAssistant, reports: renderReports, calendar: renderCalendar, invoices: renderInvoices, alertforms: renderAlertForms, startupforms: renderStartUpForms, ratings: renderRatings })[view]();
   }
 
   // ---------- Alert setup forms ----------
@@ -670,6 +669,65 @@
       Object.assign(s, vals); toast('Saved'); closeDrawer(); renderStartUpForms();
     };
     $('#sfPdf').onclick = () => printFormPdf('AI Monitoring Start-Up Form', s, startUpPdfHtml(s));
+  }
+
+  // ---------- Conversation ratings ----------
+  // Clients rate a conversation on the public rating page (five faces,
+  // Terrible to Amazing, with an optional comment). Ratings land in
+  // conversation_ratings; the team reads them here and on the contact page.
+  let ratings = [], ratingsLoaded = false;
+  const RATING_FACES = { 1: '😡', 2: '🙁', 3: '😐', 4: '😀', 5: '🤩' };
+  const RATING_LABELS = { 1: 'Terrible', 2: 'Bad', 3: 'OK', 4: 'Great', 5: 'Amazing' };
+  async function loadRatings() {
+    if (!LIVE) { ratings = []; ratingsLoaded = true; return; }
+    const { data, error } = await sb.from('conversation_ratings').select('*').order('created_at', { ascending: false });
+    if (error) { toast('Could not load ratings'); return; }
+    ratings = data || []; ratingsLoaded = true;
+  }
+  function renderRatings() {
+    const v = $('#view');
+    if (!ratingsLoaded) { v.innerHTML = '<p class="empty">Loading ratings...</p>'; loadRatings().then(() => { if (view === 'ratings') renderRatings(); }); return; }
+    const avg = ratings.length ? (ratings.reduce((a, s) => a + (+s.rating || 0), 0) / ratings.length).toFixed(1) : '–';
+    const rows = ratings.map(s => {
+      const c = contacts.find(k => k.id === s.contact_id);
+      const who = c ? esc(c.company) : (esc(s.company || '') || 'Unknown client');
+      const name = c ? esc(c.name) : esc(s.contact_name || '');
+      return `<li class="row" data-rt="${s.id}"><div class="row-main"><div class="row-title">${RATING_FACES[s.rating] || ''} ${esc(RATING_LABELS[s.rating] || s.rating_label || '')} · ${who}</div><div class="row-sub">${name}${s.comment ? ` · “${esc(s.comment)}”` : ''} · ${fmtWhen(s.created_at)}</div></div><div class="row-meta"><span class="pill">${s.rating}/5</span></div></li>`;
+    }).join('');
+    v.innerHTML = `<div class="panel"><div class="panel-head"><h2>Conversation ratings</h2><span class="count">${ratings.length}</span></div>
+      <p class="draft-meta">Average ${avg} out of 5 across ${ratings.length} rating${ratings.length === 1 ? '' : 's'}. Send a client their rating link from their contact page.</p>
+      <ul class="list">${rows || '<li class="empty">No ratings yet. Send a client their rating link from their contact page.</li>'}</ul></div>`;
+    v.querySelectorAll('[data-rt]').forEach(li => li.onclick = () => openRating(li.dataset.rt));
+  }
+  function openRating(id) {
+    const s = ratings.find(z => String(z.id) === String(id)); if (!s) return;
+    const c = contacts.find(k => k.id === s.contact_id);
+    openDrawer('Conversation rating', `
+      <p class="draft-meta">Received ${fmtWhen(s.created_at)}${s.channel ? ` · channel: ${esc(s.channel)}` : ''}</p>
+      <div class="static" style="font-size:44px">${RATING_FACES[s.rating] || ''}</div>
+      <h3>Rating</h3>
+      <div class="static">${esc(RATING_LABELS[s.rating] || s.rating_label || '')} (${s.rating} of 5)</div>
+      ${s.comment ? `<h3>What they said</h3><div class="static">${esc(s.comment)}</div>` : ''}
+      <h3>Client</h3>
+      <div class="static">${c ? `${esc(c.company)} · ${esc(c.name)}` : `${esc(s.company || '')}${s.contact_name ? ` · ${esc(s.contact_name)}` : ''}`}</div>
+      <h3>Match to a contact</h3>
+      <div class="field full"><select id="rtContact"><option value="">Not matched</option>${contacts.map(k => `<option value="${k.id}" ${k.id === s.contact_id ? 'selected' : ''}>${esc(k.company)} — ${esc(k.name)}</option>`).join('')}</select></div>
+      <div class="actions"><button class="primary" id="rtSave">Save</button></div>
+    `);
+    $('#rtSave').onclick = async e => {
+      const vals = { contact_id: $('#rtContact').value ? +$('#rtContact').value : null };
+      if (LIVE) { e.target.disabled = true; const { error } = await sb.from('conversation_ratings').update(vals).eq('id', s.id); if (error) { e.target.disabled = false; return failed(error); } }
+      Object.assign(s, vals); toast('Saved'); closeDrawer(); renderRatings();
+    };
+  }
+  async function fillContactRatings(c) {
+    const box = $('#cRatingsList'); if (!box) return;
+    if (!LIVE) { box.innerHTML = '<p class="empty">Ratings appear here once you are signed in.</p>'; return; }
+    if (!ratingsLoaded) await loadRatings();
+    if (!$('#cRatingsList')) return;
+    const mine = ratings.filter(s => s.contact_id === c.id);
+    box.innerHTML = mine.length ? `<ul class="list">${mine.map(s => `<li class="row" data-cr="${s.id}"><div class="row-main"><div class="row-title">${RATING_FACES[s.rating] || ''} ${esc(RATING_LABELS[s.rating] || s.rating_label || '')}</div><div class="row-sub">${s.comment ? `“${esc(s.comment)}” · ` : ''}${fmtWhen(s.created_at)}</div></div><div class="row-meta"><span class="pill">${s.rating}/5</span></div></li>`).join('')}</ul>` : '<p class="empty">No ratings yet. Send this client their rating link below.</p>';
+    box.querySelectorAll('[data-cr]').forEach(li => li.onclick = () => openRating(li.dataset.cr));
   }
 
   // ---------- Form PDFs ----------
@@ -1134,7 +1192,7 @@
         ${isNew ? '<div class="field full"><label for="c-first">First note (optional)</label><textarea id="c-first" name="first"></textarea></div>' : ''}
       </form>
       <div class="actions"><button class="primary" id="saveContact">${isNew ? 'Create contact' : 'Save changes'}</button></div>
-      ${isNew ? '' : `${composeBox(c)}<h3>Notes</h3>${noteList(c.log)}<div class="note-add"><input id="cNoteText" placeholder="Add a note" aria-label="Add a note"><button class="secondary" id="cAddNote">Add</button></div><h3>Attachments</h3><div id="cAttachList"><p class="empty">Loading files...</p></div><div class="note-add"><input type="file" id="cAttachFile" aria-label="Choose a file to attach"><button class="secondary" id="cAttachAdd">Attach file</button></div><h3>Forms</h3><div id="cFormsList"><p class="empty">Loading forms...</p></div><div class="actions"><button type="button" class="secondary" id="cAlertLink">Copy the client's alert form link</button> <button type="button" class="secondary" id="cStartUpLink">Copy the client's start-up form link</button></div><h3>Deals</h3><ul class="list">${related.map(x => `<li class="row" data-deal="${x.id}"><div class="row-main"><div class="row-title">${esc(x.title)}</div><div class="row-sub num">${money(x.value)}</div></div><div class="row-meta">${x.archived ? '<span class="pill">Archived</span>' : stagePill(x.stage)}</div></li>`).join('') || '<li class="empty">No deals yet.</li>'}</ul>`}
+      ${isNew ? '' : `${composeBox(c)}<h3>Notes</h3>${noteList(c.log)}<div class="note-add"><input id="cNoteText" placeholder="Add a note" aria-label="Add a note"><button class="secondary" id="cAddNote">Add</button></div><h3>Attachments</h3><div id="cAttachList"><p class="empty">Loading files...</p></div><div class="note-add"><input type="file" id="cAttachFile" aria-label="Choose a file to attach"><button class="secondary" id="cAttachAdd">Attach file</button></div><h3>Forms</h3><div id="cFormsList"><p class="empty">Loading forms...</p></div><div class="actions"><button type="button" class="secondary" id="cAlertLink">Copy the client's alert form link</button> <button type="button" class="secondary" id="cStartUpLink">Copy the client's start-up form link</button> <button type="button" class="secondary" id="cRatingLink">Copy the client's rating link</button></div><h3>Conversation ratings</h3><div id="cRatingsList"><p class="empty">Loading ratings...</p></div><h3>Deals</h3><ul class="list">${related.map(x => `<li class="row" data-deal="${x.id}"><div class="row-main"><div class="row-title">${esc(x.title)}</div><div class="row-sub num">${money(x.value)}</div></div><div class="row-meta">${x.archived ? '<span class="pill">Archived</span>' : stagePill(x.stage)}</div></li>`).join('') || '<li class="empty">No deals yet.</li>'}</ul>`}
     `, isNew ? {} : { contact: c.id });
     wirePhoneFormat($('#drawerBody'));
     // The Call and Email buttons sit inside this form; never let a click submit it (a submit reloads the page and looks like a crash).
@@ -1172,7 +1230,15 @@
         try { await navigator.clipboard.writeText(url); toast('Start-up form link copied'); }
         catch { window.prompt('Copy the start-up form link:', url); }
       };
+      const rtBtn = $('#cRatingLink');
+      if (rtBtn) rtBtn.onclick = async () => {
+        const q = new URLSearchParams({ c: c.id, name: c.name || '', client: c.company || '' });
+        const url = `https://forcevision.github.io/crm/rate.html?${q.toString()}`;
+        try { await navigator.clipboard.writeText(url); toast('Rating link copied'); }
+        catch { window.prompt('Copy the rating link:', url); }
+      };
       fillContactForms(c);
+      fillContactRatings(c);
     }
   }
 
