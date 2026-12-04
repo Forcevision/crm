@@ -692,7 +692,7 @@
       const c = contacts.find(k => k.id === s.contact_id);
       const who = c ? esc(c.company) : (esc(s.company || '') || 'Unknown client');
       const name = c ? esc(c.name) : esc(s.contact_name || '');
-      return `<li class="row" data-rt="${s.id}"><div class="row-main"><div class="row-title">${RATING_FACES[s.rating] || ''} ${esc(RATING_LABELS[s.rating] || s.rating_label || '')} · ${who}</div><div class="row-sub">${name}${s.comment ? ` · “${esc(s.comment)}”` : ''} · ${fmtWhen(s.created_at)}</div></div><div class="row-meta"><span class="pill">${s.rating}/5</span></div></li>`;
+      return `<li class="row" data-rt="${s.id}"><div class="row-main"><div class="row-title">${RATING_FACES[s.rating] || ''} ${esc(RATING_LABELS[s.rating] || s.rating_label || '')} · ${who}</div><div class="row-sub">${s.topic ? `${esc(s.topic)} · ` : ''}${name}${s.comment ? ` · “${esc(s.comment)}”` : ''} · ${fmtWhen(s.created_at)}</div></div><div class="row-meta"><span class="pill">${s.rating}/5</span></div></li>`;
     }).join('');
     v.innerHTML = `<div class="panel"><div class="panel-head"><h2>Conversation ratings</h2><span class="count">${ratings.length}</span></div>
       <p class="draft-meta">Average ${avg} out of 5 across ${ratings.length} rating${ratings.length === 1 ? '' : 's'}. Send a client their rating link from their contact page.</p>
@@ -703,7 +703,7 @@
     const s = ratings.find(z => String(z.id) === String(id)); if (!s) return;
     const c = contacts.find(k => k.id === s.contact_id);
     openDrawer('Conversation rating', `
-      <p class="draft-meta">Received ${fmtWhen(s.created_at)}${s.channel ? ` · channel: ${esc(s.channel)}` : ''}</p>
+      <p class="draft-meta">Received ${fmtWhen(s.created_at)}${s.channel ? ` · channel: ${esc(s.channel)}` : ''}${s.topic ? ` · rating their ${esc(s.topic)}` : ''}</p>
       <div class="static" style="font-size:44px">${RATING_FACES[s.rating] || ''}</div>
       <h3>Rating</h3>
       <div class="static">${esc(RATING_LABELS[s.rating] || s.rating_label || '')} (${s.rating} of 5)</div>
@@ -726,7 +726,7 @@
     if (!ratingsLoaded) await loadRatings();
     if (!$('#cRatingsList')) return;
     const mine = ratings.filter(s => s.contact_id === c.id);
-    box.innerHTML = mine.length ? `<ul class="list">${mine.map(s => `<li class="row" data-cr="${s.id}"><div class="row-main"><div class="row-title">${RATING_FACES[s.rating] || ''} ${esc(RATING_LABELS[s.rating] || s.rating_label || '')}</div><div class="row-sub">${s.comment ? `“${esc(s.comment)}” · ` : ''}${fmtWhen(s.created_at)}</div></div><div class="row-meta"><span class="pill">${s.rating}/5</span></div></li>`).join('')}</ul>` : '<p class="empty">No ratings yet. Send this client their rating link below.</p>';
+    box.innerHTML = mine.length ? `<ul class="list">${mine.map(s => `<li class="row" data-cr="${s.id}"><div class="row-main"><div class="row-title">${RATING_FACES[s.rating] || ''} ${esc(RATING_LABELS[s.rating] || s.rating_label || '')}</div><div class="row-sub">${s.topic ? `${esc(s.topic)} · ` : ''}${s.comment ? `“${esc(s.comment)}” · ` : ''}${fmtWhen(s.created_at)}</div></div><div class="row-meta"><span class="pill">${s.rating}/5</span></div></li>`).join('')}</ul>` : '<p class="empty">No ratings yet. Send this client their rating link below.</p>';
     box.querySelectorAll('[data-cr]').forEach(li => li.onclick = () => openRating(li.dataset.cr));
   }
 
@@ -1192,7 +1192,7 @@
         ${isNew ? '<div class="field full"><label for="c-first">First note (optional)</label><textarea id="c-first" name="first"></textarea></div>' : ''}
       </form>
       <div class="actions"><button class="primary" id="saveContact">${isNew ? 'Create contact' : 'Save changes'}</button></div>
-      ${isNew ? '' : `${composeBox(c)}<h3>Notes</h3>${noteList(c.log)}<div class="note-add"><input id="cNoteText" placeholder="Add a note" aria-label="Add a note"><button class="secondary" id="cAddNote">Add</button></div><h3>Attachments</h3><div id="cAttachList"><p class="empty">Loading files...</p></div><div class="note-add"><input type="file" id="cAttachFile" aria-label="Choose a file to attach"><button class="secondary" id="cAttachAdd">Attach file</button></div><h3>Forms</h3><div id="cFormsList"><p class="empty">Loading forms...</p></div><div class="actions"><button type="button" class="secondary" id="cAlertLink">Copy the client's alert form link</button> <button type="button" class="secondary" id="cStartUpLink">Copy the client's start-up form link</button> <button type="button" class="secondary" id="cRatingLink">Copy the client's rating link</button>${c.email ? ' <button type="button" class="primary" id="cRatingSend">Send the rating link by email</button>' : ''}</div><h3>Conversation ratings</h3><div id="cRatingsList"><p class="empty">Loading ratings...</p></div><h3>Deals</h3><ul class="list">${related.map(x => `<li class="row" data-deal="${x.id}"><div class="row-main"><div class="row-title">${esc(x.title)}</div><div class="row-sub num">${money(x.value)}</div></div><div class="row-meta">${x.archived ? '<span class="pill">Archived</span>' : stagePill(x.stage)}</div></li>`).join('') || '<li class="empty">No deals yet.</li>'}</ul>`}
+      ${isNew ? '' : `${composeBox(c)}<h3>Notes</h3>${noteList(c.log)}<div class="note-add"><input id="cNoteText" placeholder="Add a note" aria-label="Add a note"><button class="secondary" id="cAddNote">Add</button></div><h3>Attachments</h3><div id="cAttachList"><p class="empty">Loading files...</p></div><div class="note-add"><input type="file" id="cAttachFile" aria-label="Choose a file to attach"><button class="secondary" id="cAttachAdd">Attach file</button></div><h3>Forms</h3><div id="cFormsList"><p class="empty">Loading forms...</p></div><div class="field full"><label for="cRatingTopic">What are they rating?</label><input id="cRatingTopic" list="ratingTopicList" value="conversation"><datalist id="ratingTopicList"><option value="conversation"></option><option value="phone call"></option><option value="site visit"></option><option value="installation"></option><option value="monitoring service"></option></datalist></div><div class="actions"><button type="button" class="secondary" id="cAlertLink">Copy the client's alert form link</button> <button type="button" class="secondary" id="cStartUpLink">Copy the client's start-up form link</button> <button type="button" class="secondary" id="cRatingLink">Copy the client's rating link</button>${c.email ? ' <button type="button" class="primary" id="cRatingSend">Send the rating link by email</button>' : ''}</div><h3>Conversation ratings</h3><div id="cRatingsList"><p class="empty">Loading ratings...</p></div><h3>Deals</h3><ul class="list">${related.map(x => `<li class="row" data-deal="${x.id}"><div class="row-main"><div class="row-title">${esc(x.title)}</div><div class="row-sub num">${money(x.value)}</div></div><div class="row-meta">${x.archived ? '<span class="pill">Archived</span>' : stagePill(x.stage)}</div></li>`).join('') || '<li class="empty">No deals yet.</li>'}</ul>`}
     `, isNew ? {} : { contact: c.id });
     wirePhoneFormat($('#drawerBody'));
     // The Call and Email buttons sit inside this form; never let a click submit it (a submit reloads the page and looks like a crash).
@@ -1230,21 +1230,23 @@
         try { await navigator.clipboard.writeText(url); toast('Start-up form link copied'); }
         catch { window.prompt('Copy the start-up form link:', url); }
       };
+      const topicOf = () => { const el = $('#cRatingTopic'); const v = el ? el.value.trim() : ''; return v || 'conversation'; };
       const rtBtn = $('#cRatingLink');
       if (rtBtn) rtBtn.onclick = async () => {
-        const q = new URLSearchParams({ c: c.id, name: c.name || '', client: c.company || '' });
+        const q = new URLSearchParams({ c: c.id, name: c.name || '', client: c.company || '', t: topicOf() });
         const url = `https://forcevision.github.io/crm/rate.html?${q.toString()}`;
         try { await navigator.clipboard.writeText(url); toast('Rating link copied'); }
         catch { window.prompt('Copy the rating link:', url); }
       };
       const rsBtn = $('#cRatingSend');
       if (rsBtn) rsBtn.onclick = async () => {
-        const q = new URLSearchParams({ c: c.id, name: c.name || '', client: c.company || '' });
+        const topic = topicOf();
+        const q = new URLSearchParams({ c: c.id, name: c.name || '', client: c.company || '', t: topic });
         const url = `https://forcevision.github.io/crm/rate.html?${q.toString()}`;
         const greet = firstName(c) ? `Hi ${firstName(c)},` : 'Hello,';
-        const text = `${greet}\n\nThank you for speaking with us. We would love to know how we did.\n\nRate your conversation: ${url}\n\nIt takes a few seconds. Tap a face, and you are done.\n\n${sigText()}`;
-        const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.45">${esc(greet)}<br><br>Thank you for speaking with us. We would love to know how we did.<br><br><a href="${url}">Rate your conversation</a><br><br>It takes a few seconds. Tap a face, and you are done.</div><br>${sigHtml()}`;
-        const n = await sendEmail(rsBtn, null, c, { to: c.email, cc: '', subject: 'How was our conversation?', text, html });
+        const text = `${greet}\n\nThank you for your time. We would love to know how we did.\n\nRate your ${topic}: ${url}\n\nIt takes a few seconds. Tap a face, and you are done.\n\n${sigText()}`;
+        const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.45">${esc(greet)}<br><br>Thank you for your time. We would love to know how we did.<br><br><a href="${url}">Rate your ${topic}</a><br><br>It takes a few seconds. Tap a face, and you are done.</div><br>${sigHtml()}`;
+        const n = await sendEmail(rsBtn, null, c, { to: c.email, cc: '', subject: `How was your ${topic}?`, text, html });
         if (n) openContact(c.id);
       };
       fillContactForms(c);
