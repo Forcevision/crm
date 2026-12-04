@@ -49,7 +49,7 @@
   <hr class="rule">
 
   <div class="card" id="card">
-    <h1>Rate your conversation</h1>
+    <h1 id="headline">Rate your conversation</h1>
     <p class="sub" id="subline">How did we do? Tap a face.</p>
     <div class="faces" id="faces">
       <button type="button" class="face" data-v="1" data-label="Terrible"><span class="em">&#128545;</span><span class="lb">Terrible</span></button>
@@ -88,6 +88,8 @@
   var contactName = q.get('name') || '';
   var company = q.get('client') || '';
   var channel = q.get('ch') || '';
+  var topic = (q.get('t') || 'conversation').replace(/[<>"']/g, '').slice(0, 60).trim() || 'conversation';
+  document.getElementById('headline').textContent = 'Rate your ' + topic;
   if (company) document.getElementById('subline').textContent = 'How did we do? Tap a face.';
 
   var chosen = 0, chosenLabel = '', chosenEmoji = '';
@@ -116,6 +118,7 @@
       contact_name: contactName,
       company: company,
       channel: channel,
+      topic: topic,
       rating: chosen,
       rating_label: chosenLabel,
       comment: document.getElementById('comment').value.trim(),
@@ -129,11 +132,21 @@
         'apikey': SB_KEY,
         'Authorization': 'Bearer ' + SB_KEY,
         'Content-Type': 'application/json',
-        'Prefer': 'return=minimal'
+        'Prefer': 'return=representation'
       },
       body: JSON.stringify(body)
     }).then(function (r) {
       if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json().catch(function () { return null; });
+    }).then(function (rows) {
+      var row = rows && rows[0];
+      if (row && row.id) {
+        fetch(SB_URL + '/functions/v1/rating-notify', {
+          method: 'POST',
+          headers: { 'apikey': SB_KEY, 'Authorization': 'Bearer ' + SB_KEY, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: row.id })
+        }).catch(function () { /* the rating is saved either way */ });
+      }
       document.getElementById('card').style.display = 'none';
       document.getElementById('thanksFace').textContent = chosenEmoji;
       document.getElementById('thanks').style.display = 'block';
