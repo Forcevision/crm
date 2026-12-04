@@ -126,27 +126,16 @@
     };
     if (contactId && /^\d+$/.test(contactId)) body.contact_id = parseInt(contactId, 10);
 
-    fetch(SB_URL + '/rest/v1/conversation_ratings', {
+    fetch(SB_URL + '/functions/v1/rating-notify', {
       method: 'POST',
       headers: {
         'apikey': SB_KEY,
         'Authorization': 'Bearer ' + SB_KEY,
-        'Content-Type': 'application/json',
-        'Prefer': 'return=representation'
+        'Content-Type': 'application/json'
       },
       body: JSON.stringify(body)
     }).then(function (r) {
       if (!r.ok) throw new Error('HTTP ' + r.status);
-      return r.json().catch(function () { return null; });
-    }).then(function (rows) {
-      var row = rows && rows[0];
-      if (row && row.id) {
-        fetch(SB_URL + '/functions/v1/rating-notify', {
-          method: 'POST',
-          headers: { 'apikey': SB_KEY, 'Authorization': 'Bearer ' + SB_KEY, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: row.id })
-        }).catch(function () { /* the rating is saved either way */ });
-      }
       document.getElementById('card').style.display = 'none';
       document.getElementById('thanksFace').textContent = chosenEmoji;
       document.getElementById('thanks').style.display = 'block';
