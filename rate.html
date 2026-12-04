@@ -94,17 +94,18 @@
 
   var chosen = 0, chosenLabel = '', chosenEmoji = '';
   var faces = document.querySelectorAll('.face');
-  faces.forEach(function (f) {
-    f.addEventListener('click', function () {
-      faces.forEach(function (x) { x.classList.remove('sel'); });
-      f.classList.add('sel');
-      chosen = parseInt(f.dataset.v, 10);
-      chosenLabel = f.dataset.label;
-      chosenEmoji = f.querySelector('.em').textContent;
-      document.getElementById('more').style.display = 'block';
-      document.getElementById('send').disabled = false;
-    });
-  });
+  function pick(f) {
+    faces.forEach(function (x) { x.classList.remove('sel'); });
+    f.classList.add('sel');
+    chosen = parseInt(f.dataset.v, 10);
+    chosenLabel = f.dataset.label;
+    chosenEmoji = f.querySelector('.em').textContent;
+    document.getElementById('more').style.display = 'block';
+    document.getElementById('send').disabled = false;
+  }
+  faces.forEach(function (f) { f.addEventListener('click', function () { pick(f); }); });
+  var pre = parseInt(q.get('r') || '', 10);
+  if (pre >= 1 && pre <= 5) faces.forEach(function (f) { if (parseInt(f.dataset.v, 10) === pre) pick(f); });
 
   document.getElementById('send').addEventListener('click', function () {
     if (!chosen) return;
