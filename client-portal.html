@@ -51,6 +51,7 @@
 
   <div class="note">Alerts and clips are kept for 10 days, then deleted. Full recordings stay on site at your property and are not kept here.</div>
 
+  <div id="alertlist">
   <h2 class="cam">Front Door</h2>
 <h3 class="day">Friday, December 4, 2026</h3>
 
@@ -458,6 +459,8 @@
     <a class="watch" href="https://forcevision.tail5f6771.ts.net:8450/view?e=1795571564.727627-ezh5fb" target="_blank" rel="noopener">Watch clip</a>
   </div>
 
+  </div>
+
   <footer>
     <div class="fname">ForceVision</div>
     2390 Prospect St, Burlington, ON L7R 2A8<br>
@@ -465,5 +468,52 @@
     <div class="ftag">Constant Vigilance. Asset Protection.</div>
   </footer>
 </div>
+<script>
+(function () {
+  var BASE = "https://forcevision.tail5f6771.ts.net:8450";
+  var box = document.getElementById("alertlist");
+  if (!box || !window.fetch) { return; }
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+  fetch(BASE + "/alerts.json").then(function (r) {
+    if (!r.ok) { throw new Error("feed"); }
+    return r.json();
+  }).then(function (data) {
+    var alerts = (data && data.alerts) || [];
+    if (!alerts.length) { return; }
+    var byCam = {}, camOrder = [];
+    alerts.forEach(function (a) {
+      if (!byCam[a.camera]) { byCam[a.camera] = []; camOrder.push(a.camera); }
+      byCam[a.camera].push(a);
+    });
+    var rank = { "Front Door": 0, "Driveway": 1 };
+    camOrder.sort(function (x, y) {
+      var rx = (x in rank) ? rank[x] : 2;
+      var ry = (y in rank) ? rank[y] : 2;
+      return rx - ry;
+    });
+    var html = "";
+    camOrder.forEach(function (cam) {
+      html += '<h2 class="cam">' + esc(cam) + "</h2>";
+      var lastDay = null;
+      byCam[cam].forEach(function (a) {
+        if (a.day !== lastDay) {
+          lastDay = a.day;
+          html += '<h3 class="day">' + esc(a.day) + "</h3>";
+        }
+        html += '<div class="alert"><div class="when"><div class="time">' +
+          esc(a.clock) + '</div><div class="cam">' + esc(a.camera) +
+          '</div></div><div class="what">' + esc(a.desc) +
+          '</div><a class="watch" href="' + esc(BASE + a.clip) +
+          '" target="_blank" rel="noopener">Watch clip</a></div>';
+      });
+    });
+    box.innerHTML = html;
+  }).catch(function () { /* keep the list already on the page */ });
+})();
+</script>
 </body>
 </html>
