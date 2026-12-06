@@ -5,7 +5,7 @@
   const DAY = 86400000;
   // Stage reminders: a deal with no update for this many days in its stage emails its owner (weekdays, 8 AM). Keep in step with STAGE_DAYS in supabase/functions/notify.
   const STAGE_DAYS = { 'New lead': 2, 'Contacted': 4, 'Site visit': 3, 'Proposal sent': 3, 'Negotiation': 5 };
-  const APP_VERSION = '20261204h'; // must match app.js?v= in index.html; used by the self-update check
+  const APP_VERSION = '20261206a'; // must match app.js?v= in index.html; used by the self-update check
   let TEAM = ['Zoltan', 'Motasim', 'Maham'];
   let CO = 'ForceVision', companyId = null, myCompanies = [], members = []; // signed in: the company being viewed and its team
   const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -14,7 +14,8 @@
 
   // ---------- Fictional sample data ----------
   let contacts = [
-    { id: 1, company: 'Northgate Logistics (sample)', name: 'Dana Whitfield', title: 'Facilities Manager', email: 'dana@northgate.example', phone: '(555) 010-2001 ext. 12', mobile: '(555) 010-3001', notes: 'Prefers morning calls.' },
+    { id: 1, company: 'Northgate Logistics (sample)', name: 'Dana Whitfield', firstName: 'Dana', middleName: '', lastName: 'Whitfield', title: 'Facilities Manager', email: 'dana@northgate.example', phone: '(555) 010-2001', phoneExt: '12', mobile: '(555) 010-3001', decisionMaker: true, notes: 'Prefers morning calls.' },
+    { id: 9, company: 'Northgate Logistics (sample)', name: 'Alex Rivera', firstName: 'Alex', middleName: '', lastName: 'Rivera', title: 'Warehouse Supervisor', email: 'alex@northgate.example', phone: '(555) 010-2009', phoneExt: '34', mobile: '', decisionMaker: false, notes: '' },
     { id: 2, company: 'Lakeview Steel Works (sample)', name: 'Marcus Oyelaran', title: 'Plant Director', email: 'marcus@lakeviewsteel.example', phone: '(555) 010-2002', notes: '' },
     { id: 3, company: 'Harbour Cold Storage (sample)', name: 'Priya Nandakumar', title: 'Operations Lead', email: 'priya@harbourcold.example', phone: '(555) 010-2003', notes: 'Two sites in planning.' },
     { id: 4, company: 'Maple Ridge Auto Parts (sample)', name: 'Tom Brecken', title: 'Owner', email: 'tom@mapleridge.example', phone: '(555) 010-2004', notes: '' },
@@ -122,13 +123,13 @@
   })();
   const dealFromDb = r => ({ id: r.id, contactId: r.contact_id, title: r.title, owner: r.owner, site: r.site || '', needs: r.needs || '', value: +r.value || 0, stage: r.stage, nextAction: r.next_action || '', followUp: r.follow_up || '', proposal: r.proposal || '', notes: r.notes || [], createdAt: r.created_at || '', draft: r.draft || undefined, trelloId: r.trello_id || undefined, archived: !!r.archived, wonAt: r.won_at || '', updatedBy: r.updated_by || '', updatedAt: r.updated_at || '', stageSince: r.stage_since || r.updated_at || '' });
   const dealToDb = x => ({ contact_id: x.contactId || null, title: x.title, owner: x.owner, site: x.site, needs: x.needs, value: x.value || 0, stage: x.stage, next_action: x.nextAction, follow_up: x.followUp || null, proposal: x.proposal, notes: x.notes, draft: x.draft || null, trello_id: x.trelloId || null, archived: !!x.archived, won_at: x.stage === 'Won' ? (x.wonAt = x.wonAt || new Date().toISOString()) : (x.wonAt = null), ...(companyId ? { company_id: companyId } : {}) });
-  const contactToDb = c => ({ company: c.company, name: c.name, title: c.title, email: c.email, phone: c.phone, mobile: c.mobile || '', address: c.address || '', city: c.city || '', province: c.province || '', postal_code: c.postalCode || '', notes: c.notes || '', log: c.log || [], trello_id: c.trelloId || null, ...(companyId ? { company_id: companyId } : {}) });
+  const contactToDb = c => ({ company: c.company, name: c.name, first_name: c.firstName || '', middle_name: c.middleName || '', last_name: c.lastName || '', title: c.title, email: c.email, phone: c.phone, phone_ext: c.phoneExt || '', mobile: c.mobile || '', address: c.address || '', city: c.city || '', province: c.province || '', postal_code: c.postalCode || '', notes: c.notes || '', log: c.log || [], trello_id: c.trelloId || null, is_decision_maker: !!c.decisionMaker, ...(companyId ? { company_id: companyId } : {}) });
   async function currentSession() { if (!sb) return null; try { const { data } = await sb.auth.getSession(); return data.session || null; } catch (e) { return null; } }
   async function refreshSessionQuiet() { if (!sb) return; try { await sb.auth.refreshSession(); } catch (e) { /* keep going; the caller retries */ } }
   async function loadAllOnce() {
     const [c, x] = await Promise.all([sb.from('contacts').select('*').eq('company_id', companyId).order('company'), sb.from('deals').select('*').eq('company_id', companyId).order('id')]);
     if (c.error || x.error) throw (c.error || x.error);
-    const newContacts = c.data.map(r => ({ id: r.id, company: r.company, name: r.name || '', title: r.title || '', email: r.email || '', phone: r.phone || '', mobile: r.mobile || '', address: r.address || '', city: r.city || '', province: r.province || '', postalCode: r.postal_code || '', notes: r.notes || '', log: r.log || [], createdAt: r.created_at || '', updatedBy: r.updated_by || '', updatedAt: r.updated_at || '', trelloId: r.trello_id || undefined }));
+    const newContacts = c.data.map(r => ({ id: r.id, company: r.company, name: r.name || '', firstName: r.first_name || '', middleName: r.middle_name || '', lastName: r.last_name || '', title: r.title || '', email: r.email || '', phone: r.phone || '', phoneExt: r.phone_ext || '', mobile: r.mobile || '', address: r.address || '', city: r.city || '', province: r.province || '', postalCode: r.postal_code || '', notes: r.notes || '', log: r.log || [], decisionMaker: !!r.is_decision_maker, createdAt: r.created_at || '', updatedBy: r.updated_by || '', updatedAt: r.updated_at || '', trelloId: r.trello_id || undefined }));
     const newDeals = x.data.map(dealFromDb);
     const a = await sb.from('activities').select('*').eq('company_id', companyId).order('starts_at');
     if (a.error) throw a.error;
@@ -245,6 +246,50 @@
   }
   // The full postal address as one line: street, city, province, postal code (the parts that exist).
   const fullAddress = c => [c.address, c.city, c.province, c.postalCode].map(s => String(s || '').trim()).filter(Boolean).join(', ');
+  // Associated contacts (Asad, Dec 6): an account is the company name on the
+  // contact rows; every row sharing it is one of the account's people. Name
+  // parts live in their own fields and `name` always holds the joined full
+  // name, so everything that already reads c.name is untouched.
+  const sameAccount = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+  const splitName = c => {
+    if (c.firstName || c.middleName || c.lastName) return [c.firstName || '', c.middleName || '', c.lastName || ''];
+    const t = String(c.name || '').trim().split(/\s+/).filter(Boolean);
+    if (!t.length) return ['', '', ''];
+    if (t.length === 1) return [t[0], '', ''];
+    return [t[0], t.slice(1, -1).join(' '), t[t.length - 1]];
+  };
+  const joinName = (f, m, l) => [f, m, l].map(s => String(s || '').trim()).filter(Boolean).join(' ');
+  // Phone as shown in lists: formatted number, extension appended once even
+  // when an older stored value still carries it inside the phone text.
+  const dispPhone = c => {
+    const main = c.phone || c.mobile || '';
+    const f = fmtPhone(main);
+    if (!f) return '';
+    const ext = c.phoneExt || splitExt(main)[1];
+    return ext && !/ext/i.test(f) ? `${f} ext. ${ext}` : f;
+  };
+  // Entry checks (Asad, Dec 6): phones and emails are format-checked as they
+  // are typed, so a typo is caught at entry instead of at send time. These
+  // are FORMAT checks only — they cannot prove a number or mailbox exists.
+  const emailOk = v => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(v || '').trim());
+  const phoneDigits = v => { const [m] = splitExt(v); return m.replace(/[^\d]/g, '').replace(/^1(?=\d{10}$)/, ''); };
+  const phoneOk = v => phoneDigits(v).length === 10;
+  // Live existence verification (a carrier lookup for phones, a mailbox check
+  // for emails) needs a paid provider account and API key. NONE exists in
+  // this project today, so nothing is called here: this is the single marked
+  // integration point. When a provider is chosen, call it from the contact
+  // save path, show its verdict beside the field, and never block a save on
+  // a provider outage. Decision + options are in the go-live report.
+  const verifyContactLive = async (kind, value) => null;
+  // Address autocomplete (Asad, Dec 6): Google Places-style suggestions on
+  // the street field need a Google Cloud Places API key; none exists in
+  // this project and Places is a billed API, so no script is loaded and no
+  // request is made. The street inputs carry data-address-autocomplete;
+  // when a key exists, load the Places library and wire this function to
+  // fill address/city/province/postalCode from the picked suggestion's
+  // address_components. Until then it is a deliberate no-op.
+  const PLACES_KEY = '';
+  function attachPlaces(input) { if (!PLACES_KEY || !input) return; /* integration point: new google.maps.places.Autocomplete(input, { componentRestrictions: { country: ['ca', 'us'] }, fields: ['address_components'] }) and fill the sibling fields on place_changed */ }
   const byPhone = n => { const k = e164(n); return k ? contacts.find(c => [c.phone, c.mobile].some(p => p && e164(splitExt(p)[0]) === k)) : null; };
   const mmss = ms => { const t = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
   const durText = ms => { const t = Math.max(0, Math.round(ms / 1000)); const m = Math.floor(t / 60), sec = t % 60; return m ? `${m} min ${sec} s` : `${sec} s`; };
@@ -472,7 +517,7 @@
     const noMatch = contacts.length && query && !list.length;
     $('#view').innerHTML = `<div class="toolbar"><p>${query ? `${list.length} of ${contacts.length} contacts` : `${contacts.length} contacts`}</p><div class="toolbar-actions"><button class="secondary" id="importTrello2">Import from Trello</button><button class="secondary" id="newContact">+ New contact</button></div></div>
       <div class="table-wrap"><table><thead><tr><th>Company</th><th>Contact</th><th class="hide-sm">Title</th><th class="hide-sm">Phone</th><th>Open deals</th></tr></thead>
-      <tbody>${list.map(c => { const open = deals.filter(x => x.contactId === c.id && OPEN.includes(x.stage) && !x.archived); return `<tr data-contact="${c.id}"><td><b>${esc(c.company)}</b></td><td>${esc(c.name)}</td><td class="hide-sm">${esc(c.title)}</td><td class="hide-sm num">${esc(fmtPhone(c.phone || c.mobile || ''))}</td><td class="num">${open.length} · ${money(open.reduce((s, x) => s + x.value, 0))}</td></tr>`; }).join('') || `<tr><td colspan="5" class="empty">${noMatch ? `No contacts match "${esc(query)}". <button class="secondary" id="clearContactSearch">Clear search</button>` : 'No contacts yet.'}</td></tr>`}</tbody></table></div>`;
+      <tbody>${list.map(c => { const open = deals.filter(x => x.contactId === c.id && OPEN.includes(x.stage) && !x.archived); return `<tr data-contact="${c.id}"><td><b>${esc(c.company)}</b></td><td>${esc(c.name)}${c.decisionMaker ? ' <span class="pill">Decision maker</span>' : ''}</td><td class="hide-sm">${esc(c.title)}</td><td class="hide-sm num">${esc(dispPhone(c))}</td><td class="num">${open.length} · ${money(open.reduce((s, x) => s + x.value, 0))}</td></tr>`; }).join('') || `<tr><td colspan="5" class="empty">${noMatch ? `No contacts match "${esc(query)}". <button class="secondary" id="clearContactSearch">Clear search</button>` : 'No contacts yet.'}</td></tr>`}</tbody></table></div>`;
     $('#newContact').onclick = () => openContact(null);
     $('#importTrello2').onclick = openImport;
     const clr = $('#clearContactSearch'); if (clr) clr.onclick = () => { query = ''; const s = $('#search'); if (s) s.value = ''; render(); };
@@ -987,13 +1032,14 @@
       ${isNew ? '' : `
         <h3>Contact</h3>
         <div class="static">${esc(c.name)} · ${esc(c.title)}<br>${[c.phone ? `<span class="num">${esc(fmtPhone(c.phone))}</span>` : '', c.mobile ? `<span class="num">${esc(fmtPhone(c.mobile))}</span> (mobile)` : '', esc(c.email)].filter(Boolean).join(' · ')}</div>
-        <div class="actions reach">${reachButtons(c)}<button class="secondary" id="logCallBtn">Log call</button></div>
+        <div class="actions reach">${reachButtons(c)}<button class="secondary" id="logCallBtn">Log call</button><button class="secondary" id="logEmailBtn">Log email</button></div>
         <div id="logCallBox" class="log-call" hidden>
           <div class="field full"><label for="callNote">How did the call go?</label><textarea id="callNote" placeholder="e.g. Spoke with Jeff, install booked for Friday"></textarea></div>
           <div class="field"><label for="callFollow">Next follow-up</label><input id="callFollow" type="date" value="${d(3)}"></div>
           <label class="inline-check"><input type="checkbox" id="callTask"> Also make it a task for ${esc(x.owner || 'the assigned person')} (9:00 AM, with an email reminder)</label>
           <div class="actions"><button class="primary" id="saveCall">Save call note</button></div>
         </div>
+        ${logEmailBox('d')}
         ${composeBox(c)}
         <h3>Tasks and meetings</h3>
         <ul class="list act-list">${actsOf(x.id).map(a => actRow(a, false)).join('') || '<li class="empty">No tasks or meetings yet.</li>'}</ul>
@@ -1033,6 +1079,8 @@
           acts.push(tk); note(x, `Task: ${tk.title}, due ${fmtWhen(tk.startsAt)}, assigned to ${tk.assignees[0]}`); saveDeal(x); notify({ action: 'invite', id: tk.id });
         }
         toast('Call logged'); render(); openDeal(x.id); };
+      $('#logEmailBtn').onclick = () => { $('#dLogEmailBox').hidden = false; $('#d-emsubject').focus(); };
+      $('#dSaveEmail').onclick = () => { const subject = $('#d-emsubject').value.trim(); if (!subject) { $('#d-emsubject').focus(); toast('Add the subject'); return; } const n = manualEmailNote($('#d-emdir').value, c, subject, $('#d-embody').value.trim()); x.notes.push(n); if (c && c.id) { c.log = c.log || []; c.log.push(n); saveContact(c); } saveDeal(x); toast('Email logged'); render(); openDeal(x.id); };
       $('#archDeal').onclick = () => { x.archived = !x.archived; note(x, x.archived ? 'Archived' : 'Restored from archive'); saveDeal(x); toast(x.archived ? 'Archived. Pipeline › Show archived to restore it.' : 'Restored'); closeDrawer(); render(); };
       $('#addNote').onclick = add;
       wireCompose(x, c, () => openDeal(x.id));
@@ -1193,6 +1241,23 @@
     toast(LIVE ? `Sent from ${myEmail} · saved in the notes` : 'Demo: added to the notes, not really sent');
     return n;
   }
+  // Logging an email by hand (Asad, Dec 6): an email sent or received
+  // outside the CRM (Outlook, phone) is recorded with exactly the note
+  // shape an email sent through the CRM gets, so both sit in the deal's
+  // activity notes and the contact's log and open the same way.
+  const manualEmailNote = (dir, c, subject, body) => {
+    const who = c && (c.email || c.name) ? (c.email || c.name) : 'the customer';
+    const mine = LIVE ? (myEmail || 'me') : 'you (demo)';
+    return dir === 'received'
+      ? { at: stamp(), kind: 'email', text: `Email received from ${who}: "${subject}"`, from: c && c.email ? c.email : who, to: [mine], cc: [], subject, body, ...(me ? { by: me } : {}) }
+      : { at: stamp(), kind: 'email', text: `Email sent to ${who}: "${subject}"`, from: mine, to: c && c.email ? [c.email] : [], cc: [], subject, body, ...(me ? { by: me } : {}) };
+  };
+  const logEmailBox = p => `<div id="${p}LogEmailBox" class="log-call" hidden>
+      <div class="field"><label for="${p}-emdir">Direction</label><select id="${p}-emdir"><option value="sent">I sent it</option><option value="received">I received it</option></select></div>
+      <div class="field full"><label for="${p}-emsubject">Subject</label><input id="${p}-emsubject"></div>
+      <div class="field full"><label for="${p}-embody">What did it say?</label><textarea id="${p}-embody" placeholder="Paste the email, or sum it up"></textarea></div>
+      <div class="actions"><button class="primary" id="${p}SaveEmail">Save email to the log</button></div>
+    </div>`;
   function wireCompose(x, c, after) {
     const box = $('#mailBox'); if (!box) return;
     const focus = () => ($('#mailConnect').hidden ? $('#m-subject') : $('#mb-pass')).focus();
@@ -1348,11 +1413,15 @@
   }
 
   // ---------- Drawer: contact ----------
-  function openContact(id) {
+  function openContact(id, presetCompany) {
     const isNew = id == null;
-    const c = isNew ? { company: '', name: '', title: '', email: '', phone: '', mobile: '', address: '', city: '', province: '', postalCode: '', notes: '', log: [] } : contacts.find(k => k.id === id);
+    const c = isNew ? { company: presetCompany || '', name: '', firstName: '', middleName: '', lastName: '', title: '', email: '', phone: '', phoneExt: '', mobile: '', address: '', city: '', province: '', postalCode: '', notes: '', log: [], decisionMaker: false } : contacts.find(k => k.id === id);
     c.log = c.log || [];
     const related = isNew ? [] : deals.filter(x => x.contactId === c.id);
+    const [nf, nm, nl] = splitName(c);
+    const [phMain, phExt] = splitExt(c.phone);
+    const assoc = isNew ? [] : contacts.filter(k => k.id !== c.id && sameAccount(k.company, c.company));
+    const assocHtml = isNew ? '' : `<h3>Contacts at this company</h3><ul class="list">${assoc.map(k => `<li class="row" data-acontact="${k.id}"><div class="row-main"><div class="row-title">${esc(k.name || 'Unnamed contact')}</div><div class="row-sub">${esc([k.title, dispPhone(k)].filter(Boolean).join(' · '))}</div></div><div class="row-meta">${k.decisionMaker ? '<span class="pill">Decision maker</span>' : ''}</div></li>`).join('') || '<li class="empty">No other contacts at this company yet.</li>'}</ul><div class="actions"><button type="button" class="secondary" id="cAddAssoc">+ Add another contact at this company</button></div>`;
     // One clear action beside each field (existing contacts, stored value only): Call beside
     // a number, Email beside the email. They use the same data-call / data-compose hooks the
     // old button row used, so dialling, the tel: fallback and call-note logging are unchanged.
@@ -1362,28 +1431,53 @@
       ${isNew ? '' : stampLine(c)}
       <form id="contactForm" class="fields">
         <div class="field full"><label for="c-company">Company</label><input id="c-company" name="company" required value="${esc(c.company)}"></div>
-        <div class="field"><label for="c-name">Decision-maker</label><input id="c-name" name="name" value="${esc(c.name)}"></div>
+        <div class="field"><label for="c-firstname">First name</label><input id="c-firstname" name="firstName" value="${esc(nf)}"></div>
+        <div class="field"><label for="c-middlename">Middle name</label><input id="c-middlename" name="middleName" value="${esc(nm)}"></div>
+        <div class="field"><label for="c-lastname">Last name</label><input id="c-lastname" name="lastName" value="${esc(nl)}"></div>
         <div class="field"><label for="c-title">Title</label><input id="c-title" name="title" value="${esc(c.title)}"></div>
-        <div class="field"><label for="c-email">Email</label>${beside(!isNew && c.email ? '<button type="button" class="secondary" data-compose>Email</button>' : '', `<input id="c-email" name="email" type="email" value="${esc(c.email)}">`)}</div>
-        <div class="field"><label for="c-phone">Office phone</label>${beside(callBtn('office', c.phone), `<input id="c-phone" name="phone" type="tel" value="${esc(fmtPhone(c.phone))}" placeholder="(905) 555-0100 ext. 204">`)}</div>
-        <div class="field"><label for="c-mobile">Mobile</label>${beside(callBtn('mobile', c.mobile), `<input id="c-mobile" name="mobile" type="tel" value="${esc(fmtPhone(c.mobile || ''))}">`)}</div>
-        <div class="field full"><label for="c-address">Street address</label><input id="c-address" name="address" value="${esc(c.address)}"></div>
+        <div class="field full"><label class="inline-check"><input type="checkbox" id="c-dm" name="decisionMaker" ${c.decisionMaker ? 'checked' : ''}> Decision maker for this company</label></div>
+        <div class="field"><label for="c-email">Email</label>${beside(!isNew && c.email ? '<button type="button" class="secondary" data-compose>Email</button>' : '', `<input id="c-email" name="email" type="email" value="${esc(c.email)}">`)}<div class="draft-meta" data-vh="email"></div></div>
+        <div class="field"><label for="c-phone">Work phone</label>${beside(callBtn('office', c.phone), `<input id="c-phone" name="phone" type="tel" value="${esc(fmtPhone(phMain))}" placeholder="(905) 555-0100">`)}<div class="draft-meta" data-vh="phone"></div></div>
+        <div class="field"><label for="c-ext">Extension</label><input id="c-ext" name="phoneExt" type="tel" value="${esc(c.phoneExt || phExt)}"></div>
+        <div class="field"><label for="c-mobile">Mobile</label>${beside(callBtn('mobile', c.mobile), `<input id="c-mobile" name="mobile" type="tel" value="${esc(fmtPhone(c.mobile || ''))}">`)}<div class="draft-meta" data-vh="mobile"></div></div>
+        <div class="field full"><label for="c-address">Street address</label><input id="c-address" name="address" data-address-autocomplete value="${esc(c.address)}"></div>
         <div class="field"><label for="c-city">City</label><input id="c-city" name="city" value="${esc(c.city || '')}"></div>
         <div class="field"><label for="c-province">Province</label><input id="c-province" name="province" value="${esc(c.province || '')}"></div>
         <div class="field"><label for="c-postal">Postal code</label><input id="c-postal" name="postalCode" value="${esc(c.postalCode || '')}"></div>
         ${isNew ? '<div class="field full"><label for="c-first">First note (optional)</label><textarea id="c-first" name="first"></textarea></div>' : ''}
       </form>
       <div class="actions"><button class="primary" id="saveContact">${isNew ? 'Create contact' : 'Save changes'}</button></div>
-      ${isNew ? '' : `${composeBox(c)}<h3>Notes</h3>${noteList(c.log)}<div class="note-add"><input id="cNoteText" placeholder="Add a note" aria-label="Add a note"><button class="secondary" id="cAddNote">Add</button></div><h3>Attachments</h3><div id="cAttachList"><p class="empty">Loading files...</p></div><div class="note-add"><input type="file" id="cAttachFile" aria-label="Choose a file to attach"><button class="secondary" id="cAttachAdd">Attach file</button></div><h3>Forms</h3><div id="cFormsList"><p class="empty">Loading forms...</p></div><div class="field full"><label for="cRatingTopic">What are they rating?</label><input id="cRatingTopic" list="ratingTopicList" value="conversation"><datalist id="ratingTopicList"><option value="conversation"></option><option value="phone call"></option><option value="site visit"></option><option value="installation"></option><option value="monitoring service"></option></datalist></div><div class="actions"><button type="button" class="secondary" id="cAlertLink">Copy the client's alert form link</button> <button type="button" class="secondary" id="cStartUpLink">Copy the client's start-up form link</button> <button type="button" class="secondary" id="cRatingLink">Copy the client's rating link</button>${c.email ? ' <button type="button" class="primary" id="cRatingSend">Send the rating link by email</button>' : ''}</div><h3>Conversation ratings</h3><div id="cRatingsList"><p class="empty">Loading ratings...</p></div><h3>Deals</h3><ul class="list">${related.map(x => `<li class="row" data-deal="${x.id}"><div class="row-main"><div class="row-title">${esc(x.title)}</div><div class="row-sub num">${money(x.value)}</div></div><div class="row-meta">${x.archived ? '<span class="pill">Archived</span>' : stagePill(x.stage)}</div></li>`).join('') || '<li class="empty">No deals yet.</li>'}</ul>`}
+      ${isNew ? '' : `${assocHtml}${composeBox(c)}<h3>Notes</h3>${noteList(c.log)}<div class="actions"><button type="button" class="secondary" id="cLogEmailBtn">Log email</button></div>${logEmailBox('c')}<div class="note-add"><input id="cNoteText" placeholder="Add a note" aria-label="Add a note"><button class="secondary" id="cAddNote">Add</button></div><h3>Attachments</h3><div id="cAttachList"><p class="empty">Loading files...</p></div><div class="note-add"><input type="file" id="cAttachFile" aria-label="Choose a file to attach"><button class="secondary" id="cAttachAdd">Attach file</button></div><h3>Forms</h3><div id="cFormsList"><p class="empty">Loading forms...</p></div><div class="field full"><label for="cRatingTopic">What are they rating?</label><input id="cRatingTopic" list="ratingTopicList" value="conversation"><datalist id="ratingTopicList"><option value="conversation"></option><option value="phone call"></option><option value="site visit"></option><option value="installation"></option><option value="monitoring service"></option></datalist></div><div class="actions"><button type="button" class="secondary" id="cAlertLink">Copy the client's alert form link</button> <button type="button" class="secondary" id="cStartUpLink">Copy the client's start-up form link</button> <button type="button" class="secondary" id="cRatingLink">Copy the client's rating link</button>${c.email ? ' <button type="button" class="primary" id="cRatingSend">Send the rating link by email</button>' : ''}</div><h3>Conversation ratings</h3><div id="cRatingsList"><p class="empty">Loading ratings...</p></div><h3>Deals</h3><ul class="list">${related.map(x => `<li class="row" data-deal="${x.id}"><div class="row-main"><div class="row-title">${esc(x.title)}</div><div class="row-sub num">${money(x.value)}</div></div><div class="row-meta">${x.archived ? '<span class="pill">Archived</span>' : stagePill(x.stage)}</div></li>`).join('') || '<li class="empty">No deals yet.</li>'}</ul>`}
     `, isNew ? {} : { contact: c.id });
     wirePhoneFormat($('#drawerBody'));
+    attachPlaces($('#c-address'));
+    // Format hints under the email and phone fields, refreshed on blur: a
+    // malformed entry is flagged where it was typed, not at send time.
+    const hint = (name, input, test, okMsg, badMsg) => { const el = document.querySelector(`[data-vh="${name}"]`); if (!el || !input) return; const run = () => { const val = input.value.trim(); el.textContent = !val ? '' : test(val) ? okMsg : badMsg; }; input.addEventListener('blur', run); run(); };
+    hint('email', $('#c-email'), emailOk, 'Format looks right.', 'This email does not look complete — check it before saving.');
+    hint('phone', $('#c-phone'), phoneOk, 'Format looks right.', 'This number is not 10 digits — check it before saving.');
+    hint('mobile', $('#c-mobile'), phoneOk, 'Format looks right.', 'This number is not 10 digits — check it before saving.');
     // The Call and Email buttons sit inside this form; never let a click submit it (a submit reloads the page and looks like a crash).
     $('#contactForm').addEventListener('submit', e => e.preventDefault());
     $('#saveContact').onclick = async e => {
       const f = new FormData($('#contactForm'));
-      const v = Object.fromEntries(['company', 'name', 'title', 'email', 'phone', 'mobile', 'address', 'city', 'province', 'postalCode'].map(k => [k, String(f.get(k)).trim()]));
-      v.phone = fmtPhone(v.phone); v.mobile = fmtPhone(v.mobile);
+      const v = Object.fromEntries(['company', 'firstName', 'middleName', 'lastName', 'title', 'email', 'phone', 'phoneExt', 'mobile', 'address', 'city', 'province', 'postalCode'].map(k => [k, String(f.get(k) || '').trim()]));
+      v.name = joinName(v.firstName, v.middleName, v.lastName);
+      v.decisionMaker = !!($('#c-dm') && $('#c-dm').checked);
+      // An extension typed into the work phone itself moves to its own field.
+      const [pm, px] = splitExt(v.phone); if (px && !v.phoneExt) v.phoneExt = px; v.phone = fmtPhone(pm);
+      v.mobile = fmtPhone(v.mobile);
       if (!v.company) { $('#c-company').focus(); toast('Add a company name'); return; }
+      if (v.email && !emailOk(v.email)) { $('#c-email').focus(); toast('That email does not look complete — check it before saving'); return; }
+      if (v.phone && !phoneOk(v.phone) && !confirm('The work phone is not a complete 10-digit number. Save it anyway?')) return;
+      if (v.mobile && !phoneOk(v.mobile) && !confirm('The mobile number is not a complete 10-digit number. Save it anyway?')) return;
+      // One decision maker per account: marking this person clears the flag
+      // on everyone else at the same company FIRST (awaited, so the
+      // database's one-per-account index never sees two), then this save runs.
+      if (v.decisionMaker) {
+        const others = contacts.filter(k => (isNew || k.id !== c.id) && k.decisionMaker && sameAccount(k.company, v.company));
+        for (const k of others) { k.decisionMaker = false; if (LIVE) { const { error } = await sb.from('contacts').update(contactToDb(k)).eq('id', k.id); if (error) return failed(error); } }
+      }
       if (isNew) {
         const nc = { ...v, notes: '', log: [], createdAt: stamp() }; note(nc, 'Contact created', null, 'log');
         const first = String(f.get('first') || '').trim(); if (first) note(nc, first, null, 'log');
@@ -1393,6 +1487,10 @@
       closeDrawer(); render();
     };
     if (!isNew) {
+      document.querySelectorAll('[data-acontact]').forEach(li => li.onclick = () => openContact(+li.dataset.acontact));
+      const aaBtn = $('#cAddAssoc'); if (aaBtn) aaBtn.onclick = () => openContact(null, c.company);
+      const leBtn = $('#cLogEmailBtn'); if (leBtn) leBtn.onclick = () => { $('#cLogEmailBox').hidden = false; $('#c-emsubject').focus(); };
+      const seBtn = $('#cSaveEmail'); if (seBtn) seBtn.onclick = () => { const subject = $('#c-emsubject').value.trim(); if (!subject) { $('#c-emsubject').focus(); toast('Add the subject'); return; } const n = manualEmailNote($('#c-emdir').value, c, subject, $('#c-embody').value.trim()); c.log.push(n); saveContact(c); toast('Email logged'); openContact(c.id); };
       const addC = () => { const t = $('#cNoteText').value.trim(); if (!t) return; note(c, t, null, 'log'); saveContact(c); openContact(c.id); };
       if (c.email) wireCompose(null, c, () => openContact(c.id));
       $('#cAddNote').onclick = addC;
@@ -1701,7 +1799,7 @@
     toast(`Exported ${name}`);
   }
   $('#exportOpps').onclick = () => download(`forcevision-deals${LIVE ? '' : '-sample'}.csv`, csv([['Deal', 'Assigned to', 'Company', 'Contact', 'Stage', 'Value CAD', 'Next action', 'Follow-up', 'Site', 'Requirements', 'Proposal'], ...deals.map(x => { const c = contactOf(x); return [x.title, x.owner, c.company, c.name, x.stage, x.value, x.nextAction, x.followUp, x.site, x.needs, x.proposal]; })]));
-  $('#exportContacts').onclick = () => download(`forcevision-contacts${LIVE ? '' : '-sample'}.csv`, csv([['Company', 'Name', 'Title', 'Email', 'Office phone', 'Mobile', 'Address', 'Notes'], ...contacts.map(c => [c.company, c.name, c.title, c.email, fmtPhone(c.phone), fmtPhone(c.mobile || ''), fullAddress(c), (c.log && c.log.length ? c.log.map(n => `${fmtWhen(n.at)}${n.by ? ` ${n.by}` : ''}: ${n.text}`).join(' | ') : c.notes)])]));
+  $('#exportContacts').onclick = () => download(`forcevision-contacts${LIVE ? '' : '-sample'}.csv`, csv([['Company', 'Name', 'First name', 'Middle name', 'Last name', 'Title', 'Email', 'Office phone', 'Mobile', 'Decision maker', 'Address', 'Notes'], ...contacts.map(c => { const [cf, cm, cl] = splitName(c); return [c.company, c.name, cf, cm, cl, c.title, c.email, dispPhone(c), fmtPhone(c.mobile || ''), c.decisionMaker ? 'Yes' : '', fullAddress(c), (c.log && c.log.length ? c.log.map(n => `${fmtWhen(n.at)}${n.by ? ` ${n.by}` : ''}: ${n.text}`).join(' | ') : c.notes)]; })]));
 
   // ---------- Trello import (prototype: board JSON export, in memory, preview before saving) ----------
   const guessStage = name => {
