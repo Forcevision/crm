@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ForceVision</title>
+<script>
+  // GitHub Pages SPA fallback: the Camera View app is a single page at
+  // /crm/app.html. A browser reload on an in-app route (e.g. /crm/app/live)
+  // asks Pages for a file that does not exist and lands here. Send those
+  // back into the app; leave every other missing path as a plain 404.
+  (function () {
+    var p = window.location.pathname;
+    if (p.indexOf('/crm/app') === 0 && p !== '/crm/app.html') {
+      window.location.replace('/crm/app.html');
+    }
+  })();
+</script>
+</head>
+<body>
+<p>Page not found.</p>
+</body>
+</html>
