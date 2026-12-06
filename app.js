@@ -5,7 +5,7 @@
   const DAY = 86400000;
   // Stage reminders: a deal with no update for this many days in its stage emails its owner (weekdays, 8 AM). Keep in step with STAGE_DAYS in supabase/functions/notify.
   const STAGE_DAYS = { 'New lead': 2, 'Contacted': 4, 'Site visit': 3, 'Proposal sent': 3, 'Negotiation': 5 };
-  const APP_VERSION = '20261206a'; // must match app.js?v= in index.html; used by the self-update check
+  const APP_VERSION = '20261206b'; // must match app.js?v= in index.html; used by the self-update check
   let TEAM = ['Zoltan', 'Motasim', 'Maham'];
   let CO = 'ForceVision', companyId = null, myCompanies = [], members = []; // signed in: the company being viewed and its team
   const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -169,6 +169,31 @@
 
   let toastTimer;
   function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => t.hidden = true, 2200); }
+  // In-app confirm, used instead of the native window.confirm() wherever a
+  // save depends on the answer. The native dialog is not guaranteed to
+  // appear: in embedded browsers and webviews without a JavaScript-dialog
+  // handler it is suppressed and returns false without ever being shown,
+  // which silently turned the contact form's phone "Save it anyway?"
+  // override into a hard block (live check, Dec 6, 2026 — the hint stayed,
+  // the drawer stayed open, no prompt appeared, in both the edit and the
+  // new-contact form, which share this one save path). Rendering the choice
+  // in the app's own UI means the prompt always shows. Resolves true on
+  // "Save anyway"; false on "Keep editing", the backdrop, or Escape.
+  function askConfirm(msg) {
+    return new Promise(resolve => {
+      const wrap = document.createElement('div');
+      wrap.setAttribute('style', 'position:fixed;inset:0;z-index:1000;background:rgba(15,28,43,.45);display:flex;align-items:center;justify-content:center;padding:16px');
+      wrap.innerHTML = `<div style="background:#fff;border-radius:12px;max-width:420px;width:100%;padding:18px;box-shadow:0 12px 40px rgba(0,0,0,.25)"><p style="margin:0 0 14px;font-size:15px;line-height:1.45">${esc(msg)}</p><div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="secondary" data-ask="no">Keep editing</button><button type="button" class="primary" data-ask="yes">Save anyway</button></div></div>`;
+      const done = val => { document.removeEventListener('keydown', onKey); wrap.remove(); resolve(val); };
+      const onKey = e => { if (e.key === 'Escape') done(false); };
+      wrap.addEventListener('click', e => { if (e.target === wrap) done(false); });
+      wrap.querySelector('[data-ask="yes"]').onclick = () => done(true);
+      wrap.querySelector('[data-ask="no"]').onclick = () => done(false);
+      document.addEventListener('keydown', onKey);
+      document.body.appendChild(wrap);
+      wrap.querySelector('[data-ask="no"]').focus();
+    });
+  }
 
   const note = (x, text, at, list = 'notes') => x[list].push(me ? { at: at || stamp(), text, by: me } : { at: at || stamp(), text });
   const ago = iso => { const m = Math.round((Date.now() - new Date(iso)) / 60000); if (m < 1) return 'just now'; if (m < 60) return `${m} min ago`; const h = Math.round(m / 60); if (h < 24) return `${h} hour${h === 1 ? '' : 's'} ago`; const n = Math.round(h / 24); return `${n} day${n === 1 ? '' : 's'} ago`; };
@@ -1469,8 +1494,8 @@
       v.mobile = fmtPhone(v.mobile);
       if (!v.company) { $('#c-company').focus(); toast('Add a company name'); return; }
       if (v.email && !emailOk(v.email)) { $('#c-email').focus(); toast('That email does not look complete — check it before saving'); return; }
-      if (v.phone && !phoneOk(v.phone) && !confirm('The work phone is not a complete 10-digit number. Save it anyway?')) return;
-      if (v.mobile && !phoneOk(v.mobile) && !confirm('The mobile number is not a complete 10-digit number. Save it anyway?')) return;
+      if (v.phone && !phoneOk(v.phone) && !(await askConfirm('The work phone is not a complete 10-digit number. Save it anyway?'))) return;
+      if (v.mobile && !phoneOk(v.mobile) && !(await askConfirm('The mobile number is not a complete 10-digit number. Save it anyway?'))) return;
       // One decision maker per account: marking this person clears the flag
       // on everyone else at the same company FIRST (awaited, so the
       // database's one-per-account index never sees two), then this save runs.
