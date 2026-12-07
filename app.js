@@ -5,7 +5,7 @@
   const DAY = 86400000;
   // Stage reminders: a deal with no update for this many days in its stage emails its owner (weekdays, 8 AM). Keep in step with STAGE_DAYS in supabase/functions/notify.
   const STAGE_DAYS = { 'New lead': 2, 'Contacted': 4, 'Site visit': 3, 'Proposal sent': 3, 'Negotiation': 5 };
-  const APP_VERSION = '20261206b'; // must match app.js?v= in index.html; used by the self-update check
+  const APP_VERSION = '20261206c'; // must match app.js?v= in index.html; used by the self-update check
   let TEAM = ['Zoltan', 'Motasim', 'Maham'];
   let CO = 'ForceVision', companyId = null, myCompanies = [], members = []; // signed in: the company being viewed and its team
   const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -299,22 +299,120 @@
   const emailOk = v => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(v || '').trim());
   const phoneDigits = v => { const [m] = splitExt(v); return m.replace(/[^\d]/g, '').replace(/^1(?=\d{10}$)/, ''); };
   const phoneOk = v => phoneDigits(v).length === 10;
-  // Live existence verification (a carrier lookup for phones, a mailbox check
-  // for emails) needs a paid provider account and API key. NONE exists in
-  // this project today, so nothing is called here: this is the single marked
-  // integration point. When a provider is chosen, call it from the contact
-  // save path, show its verdict beside the field, and never block a save on
-  // a provider outage. Decision + options are in the go-live report.
-  const verifyContactLive = async (kind, value) => null;
-  // Address autocomplete (Asad, Dec 6): Google Places-style suggestions on
-  // the street field need a Google Cloud Places API key; none exists in
-  // this project and Places is a billed API, so no script is loaded and no
-  // request is made. The street inputs carry data-address-autocomplete;
-  // when a key exists, load the Places library and wire this function to
-  // fill address/city/province/postalCode from the picked suggestion's
-  // address_components. Until then it is a deliberate no-op.
-  const PLACES_KEY = '';
-  function attachPlaces(input) { if (!PLACES_KEY || !input) return; /* integration point: new google.maps.places.Autocomplete(input, { componentRestrictions: { country: ['ca', 'us'] }, fields: ['address_components'] }) and fill the sibling fields on place_changed */ }
+  // Live existence verification (Asad, Dec 6): the format checks above only
+  // prove an entry is well-formed; this asks the providers whether it is
+  // REAL — Telnyx Number Lookup for phones, ZeroBounce for emails — through
+  // the notify function's 'verify' action, so the provider keys stay in
+  // Supabase Vault and never reach the browser. Verdicts are advisory: they
+  // show beside the field and never block a save. Any failure (key not in
+  // Vault yet, provider down, demo mode) returns null and the form behaves
+  // exactly as it did with format checks alone. Results are cached per
+  // value for the session, so repeat blurs never pay for the same lookup
+  // twice. Returns { status: 'valid' | 'invalid' | 'risky', detail } | null.
+  const liveVerdicts = new Map();
+  const verifyContactLive = async (kind, value) => {
+    const v = String(value || '').trim();
+    if (!v || !LIVE || !sb) return null;
+    const num = kind === 'phone' ? e164(splitExt(v)[0]) : '';
+    if (kind === 'phone' && !num) return null;
+    const cacheKey = kind + ':' + (kind === 'phone' ? num : v.toLowerCase());
+    if (liveVerdicts.has(cacheKey)) return liveVerdicts.get(cacheKey);
+    let out = null;
+    try {
+      const { data, error } = await sb.functions.invoke('notify', { body: { action: 'verify', kind, value: kind === 'phone' ? num : v } });
+      if (!error && data && ['valid', 'invalid', 'risky'].includes(data.status)) out = { status: data.status, detail: String(data.detail || '') };
+    } catch { out = null; }
+    liveVerdicts.set(cacheKey, out);
+    return out;
+  };
+  // The sentence shown under a field once the live verdict is in.
+  const verdictText = (kind, r) => {
+    if (kind === 'phone') {
+      if (r.status === 'valid') return `Verified with the carrier${r.detail ? ': ' + r.detail : ''}.`;
+      if (r.status === 'invalid') return 'Carrier lookup says this number is not valid — check it before relying on it.';
+      return 'No carrier found for this number — double-check it.';
+    }
+    if (r.status === 'valid') return 'Verified: this mailbox exists.';
+    if (r.status === 'invalid') return `Verification says this mailbox does not exist${r.detail ? ' (' + r.detail + ')' : ''} — check it before relying on it.`;
+    return 'This domain accepts mail for any address, so this mailbox could not be confirmed.';
+  };
+  // Address autocomplete (Asad, Dec 6): Google-style suggestions on the
+  // street field, filled in from the picked suggestion. This calls Places
+  // API (New) directly from the browser — places.googleapis.com sends CORS
+  // headers, and PLACES_KEY is a BROWSER key: in Google Cloud it must be
+  // restricted to this app's web address (HTTP referrer forcevision.github.io/*)
+  // and to Places API (New) only, which is what makes it safe to ship here.
+  // The old google.maps.places.Autocomplete widget is NOT used: it has been
+  // closed to new Google Cloud projects since March 2025. While PLACES_KEY
+  // is empty no request is made and the street field is a plain input; the
+  // key is pasted in as the last deploy step (see the go-live report).
+  const PLACES_KEY = 'AIzaSyAVz9kAKi3XZfbXcDAYLP3hh0IIO_5tOSo';
+  // The form values inside one picked place, split the way the contact form
+  // stores them. Pure helper so it can be tested without Google.
+  const placeParts = (components, formattedAddress) => {
+    const comp = (type, short) => { const c = (components || []).find(x => (x.types || []).includes(type)); return c ? (short ? c.shortText : c.longText) : ''; };
+    const pc = comp('postal_code'), pcs = comp('postal_code_suffix');
+    return {
+      address: [comp('street_number'), comp('route', true)].filter(Boolean).join(' ') || String(formattedAddress || '').split(',')[0] || '',
+      city: comp('locality') || comp('postal_town') || comp('sublocality_level_1'),
+      province: comp('administrative_area_level_1', true),
+      postalCode: pc ? (pcs ? pc + ' ' + pcs : pc) : ''
+    };
+  };
+  function attachPlaces(input) {
+    if (!PLACES_KEY || !input) return;
+    const form = input.closest('form') || document;
+    const set = (id, val) => { const el = form.querySelector('#' + id); if (el && val) el.value = val; };
+    let session = '', timer = null, box = null, reqSeq = 0;
+    const newSession = () => { session = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + '-' + Math.random()); };
+    newSession();
+    const close = () => { if (box) { box.remove(); box = null; } };
+    const pick = async s => {
+      close();
+      try {
+        const r = await fetch('https://places.googleapis.com/v1/places/' + encodeURIComponent(s.placeId), { headers: { 'X-Goog-Api-Key': PLACES_KEY, 'X-Goog-FieldMask': 'addressComponents,formattedAddress' } });
+        if (!r.ok) return;
+        const p = await r.json();
+        const parts = placeParts(p.addressComponents, p.formattedAddress);
+        if (parts.address) input.value = parts.address;
+        set('c-city', parts.city); set('c-province', parts.province); set('c-postal', parts.postalCode);
+      } catch (e) { console.error('places', e); }
+      newSession(); // a details call ends the billing session; the next search starts a new one
+    };
+    const open = list => {
+      close(); if (!list.length) return;
+      const field = input.closest('.field') || input.parentElement;
+      if (getComputedStyle(field).position === 'static') field.style.position = 'relative';
+      box = document.createElement('div');
+      box.style.cssText = 'position:absolute;left:0;right:0;top:100%;z-index:60;background:#fff;border:1px solid #d6d6d6;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.15);overflow:hidden;margin-top:2px';
+      list.forEach(s => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.style.cssText = 'display:block;width:100%;text-align:left;padding:9px 12px;background:#fff;border:0;border-bottom:1px solid #eee;font:inherit;cursor:pointer';
+        b.textContent = s.text;
+        b.onmousedown = e => { e.preventDefault(); pick(s); };
+        box.appendChild(b);
+      });
+      field.appendChild(box);
+    };
+    input.addEventListener('input', () => {
+      clearTimeout(timer);
+      const q = input.value.trim();
+      if (q.length < 3) { close(); return; }
+      timer = setTimeout(async () => {
+        const req = ++reqSeq;
+        try {
+          const r = await fetch('https://places.googleapis.com/v1/places:autocomplete', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': PLACES_KEY }, body: JSON.stringify({ input: q, sessionToken: session, includedRegionCodes: ['CA', 'US'], languageCode: 'en' }) });
+          if (!r.ok || req !== reqSeq) return;
+          const d = await r.json();
+          const list = (d.suggestions || []).map(s => s.placePrediction).filter(Boolean).map(p => ({ placeId: p.placeId, text: (p.text && p.text.text) || '' })).filter(s => s.placeId && s.text);
+          if (req === reqSeq) open(list);
+        } catch { /* suggestions are a convenience; typing still works */ }
+      }, 250);
+    });
+    input.addEventListener('blur', () => setTimeout(close, 150));
+    input.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+  }
   const byPhone = n => { const k = e164(n); return k ? contacts.find(c => [c.phone, c.mobile].some(p => p && e164(splitExt(p)[0]) === k)) : null; };
   const mmss = ms => { const t = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
   const durText = ms => { const t = Math.max(0, Math.round(ms / 1000)); const m = Math.floor(t / 60), sec = t % 60; return m ? `${m} min ${sec} s` : `${sec} s`; };
@@ -1482,6 +1580,24 @@
     hint('email', $('#c-email'), emailOk, 'Format looks right.', 'This email does not look complete — check it before saving.');
     hint('phone', $('#c-phone'), phoneOk, 'Format looks right.', 'This number is not 10 digits — check it before saving.');
     hint('mobile', $('#c-mobile'), phoneOk, 'Format looks right.', 'This number is not 10 digits — check it before saving.');
+    // Live verdicts (Asad, Dec 6): once a value passes its format check, ask
+    // the provider whether it is real and swap the hint for the verdict.
+    // Advisory only — the save path never reads these, and when no verdict
+    // comes back the format hint simply stays.
+    const liveHint = (name, input, kind, formatTest) => {
+      const el = document.querySelector(`[data-vh="${name}"]`); if (!el || !input) return;
+      input.addEventListener('blur', async () => {
+        const val = input.value.trim();
+        if (!val || !formatTest(val)) return;
+        el.textContent = 'Checking…';
+        const r = await verifyContactLive(kind, val);
+        if (input.value.trim() !== val) return; // the value moved on while checking
+        el.textContent = r ? verdictText(kind, r) : 'Format looks right.';
+      });
+    };
+    liveHint('email', $('#c-email'), 'email', emailOk);
+    liveHint('phone', $('#c-phone'), 'phone', phoneOk);
+    liveHint('mobile', $('#c-mobile'), 'phone', phoneOk);
     // The Call and Email buttons sit inside this form; never let a click submit it (a submit reloads the page and looks like a crash).
     $('#contactForm').addEventListener('submit', e => e.preventDefault());
     $('#saveContact').onclick = async e => {
