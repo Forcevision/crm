@@ -346,7 +346,7 @@
   // closed to new Google Cloud projects since March 2025. While PLACES_KEY
   // is empty no request is made and the street field is a plain input; the
   // key is pasted in as the last deploy step (see the go-live report).
-  const PLACES_KEY = 'AIzaSyAVz9kAKi3XZfbXcDAYLP3hh0IIO_5tOSo';
+  const PLACES_KEY = '';
   // The form values inside one picked place, split the way the contact form
   // stores them. Pure helper so it can be tested without Google.
   const placeParts = (components, formattedAddress) => {
@@ -1652,9 +1652,12 @@
         catch { window.prompt('Copy the start-up form link:', url); }
       };
       const topicOf = () => { const el = $('#cRatingTopic'); const v = el ? el.value.trim() : ''; return v || 'conversation'; };
+      const myFirstName = () => String(me || '').trim().split(/\s+/)[0] || '';
+      const ratingQuestion = topic => { const fn = myFirstName(); return fn ? `How was your ${topic} with ${fn} yesterday?` : `How was your ${topic}?`; };
       const rtBtn = $('#cRatingLink');
       if (rtBtn) rtBtn.onclick = async () => {
         const q = new URLSearchParams({ c: c.id, name: c.name || '', client: c.company || '', t: topicOf() });
+        const fn = myFirstName(); if (fn) q.set('w', fn);
         const url = `https://forcevision.github.io/crm/rate.html?${q.toString()}`;
         try { await navigator.clipboard.writeText(url); toast('Rating link copied'); }
         catch { window.prompt('Copy the rating link:', url); }
@@ -1662,14 +1665,17 @@
       const rsBtn = $('#cRatingSend');
       if (rsBtn) rsBtn.onclick = async () => {
         const topic = topicOf();
+        const fn = myFirstName();
+        const question = ratingQuestion(topic);
         const q = new URLSearchParams({ c: c.id, name: c.name || '', client: c.company || '', t: topic });
+        if (fn) q.set('w', fn);
         const url = `https://forcevision.github.io/crm/rate.html?${q.toString()}`;
         const greet = firstName(c) ? `Hi ${firstName(c)},` : 'Hello,';
-        const text = `${greet}\n\nThank you for your time. We would love to know how we did.\n\nRate your ${topic}: ${url}\n\nIt takes a few seconds. Tap a face, and you are done.\n\n${sigText()}`;
-        const faceUrl = n => { const qq = new URLSearchParams({ c: c.id, name: c.name || '', client: c.company || '', t: topic, r: n }); return `https://forcevision.github.io/crm/rate.html?${qq.toString()}`; };
+        const text = `${greet}\n\nThank you for your time. We would love to know how we did.\n\n${question} ${url}\n\nIt takes a few seconds. Tap a face, and you are done.\n\n${sigText()}`;
+        const faceUrl = n => { const qq = new URLSearchParams({ c: c.id, name: c.name || '', client: c.company || '', t: topic, r: n }); if (fn) qq.set('w', fn); return `https://forcevision.github.io/crm/rate.html?${qq.toString()}`; };
         const facesHtml = [[1, '😡', 'Terrible'], [2, '🙁', 'Bad'], [3, '😐', 'OK'], [4, '😀', 'Great'], [5, '🤩', 'Amazing']].map(([n, e, l]) => `<td align="center" style="padding:0 7px"><a href="${faceUrl(n)}" style="text-decoration:none"><span style="font-size:44px;line-height:1.25">${e}</span><br><span style="font-size:12.5px;color:#78909C">${l}</span></a></td>`).join('');
-        const html = `<div style="margin:0;padding:0;background:#ffffff"><table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr><td align="center"><table role="presentation" cellpadding="0" cellspacing="0" width="600" style="max-width:600px;width:100%"><tr><td align="center" style="padding:18px 10px 0"><img src="https://forcevision.github.io/crm/logo-master-web.png" alt="ForceVision" width="320" style="width:320px;max-width:85%;height:auto;display:block"><div style="color:#E88828;font-family:Arial,Helvetica,sans-serif;font-size:12px;font-weight:700;letter-spacing:2.5px;text-transform:uppercase;padding-top:10px">Constant Vigilance. Asset Protection.</div></td></tr><tr><td style="padding:14px 10px 0"><div style="border-top:4px solid #E88828;font-size:0;line-height:0">&nbsp;</div></td></tr><tr><td style="padding:18px 10px 0"><table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border:1px solid #E3E6E8;border-radius:14px"><tr><td align="center" style="padding:30px 18px 26px;font-family:Arial,Helvetica,sans-serif"><div style="font-size:15px;color:#2D2D2D;text-align:left">${esc(greet)}</div><div style="font-size:27px;font-weight:600;color:#37474F;padding-top:14px">Rate your ${esc(topic)}</div><div style="font-size:15px;color:#6E6E6E;padding-top:6px">How did we do? Tap a face.</div><table role="presentation" cellpadding="0" cellspacing="0" align="center" style="margin-top:20px"><tr>${facesHtml}</tr></table><div style="font-size:13.5px;color:#6E6E6E;padding-top:16px">Tap a face to rate. You can add a comment on the page that opens.</div></td></tr></table></td></tr></table></td></tr></table><br>${sigHtml()}</div>`;
-        const n = await sendEmail(rsBtn, null, c, { to: c.email, cc: '', subject: `How was your ${topic}?`, text, html });
+        const html = `<div style="margin:0;padding:0;background:#ffffff"><table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr><td align="center"><table role="presentation" cellpadding="0" cellspacing="0" width="600" style="max-width:600px;width:100%"><tr><td align="center" style="padding:18px 10px 0"><img src="https://forcevision.github.io/crm/logo-master-web.png" alt="ForceVision" width="320" style="width:320px;max-width:85%;height:auto;display:block"><div style="color:#E88828;font-family:Arial,Helvetica,sans-serif;font-size:12px;font-weight:700;letter-spacing:2.5px;text-transform:uppercase;padding-top:10px">Constant Vigilance. Asset Protection.</div></td></tr><tr><td style="padding:14px 10px 0"><div style="border-top:4px solid #E88828;font-size:0;line-height:0">&nbsp;</div></td></tr><tr><td style="padding:18px 10px 0"><table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border:1px solid #E3E6E8;border-radius:14px"><tr><td align="center" style="padding:30px 18px 26px;font-family:Arial,Helvetica,sans-serif"><div style="font-size:15px;color:#2D2D2D;text-align:left">${esc(greet)}</div><div style="font-size:27px;font-weight:600;color:#37474F;padding-top:14px">${esc(question)}</div><div style="font-size:15px;color:#6E6E6E;padding-top:6px">We would love to know how we did. Tap a face.</div><table role="presentation" cellpadding="0" cellspacing="0" align="center" style="margin-top:20px"><tr>${facesHtml}</tr></table><div style="font-size:13.5px;color:#6E6E6E;padding-top:16px">Tap a face to rate. You can add a comment on the page that opens.</div></td></tr></table></td></tr></table></td></tr></table><br>${sigHtml()}</div>`;
+        const n = await sendEmail(rsBtn, null, c, { to: c.email, cc: '', subject: question, text, html });
         if (n) openContact(c.id);
       };
       fillContactForms(c);

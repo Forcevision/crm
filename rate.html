@@ -89,7 +89,8 @@
   var company = q.get('client') || '';
   var channel = q.get('ch') || '';
   var topic = (q.get('t') || 'conversation').replace(/[<>"']/g, '').slice(0, 60).trim() || 'conversation';
-  document.getElementById('headline').textContent = 'Rate your ' + topic;
+  var withName = (q.get('w') || '').replace(/[<>"']/g, '').slice(0, 40).trim();
+  document.getElementById('headline').textContent = withName ? 'How was your ' + topic + ' with ' + withName + ' yesterday?' : 'Rate your ' + topic;
   if (company) document.getElementById('subline').textContent = 'How did we do? Tap a face.';
 
   var chosen = 0, chosenLabel = '', chosenEmoji = '';
