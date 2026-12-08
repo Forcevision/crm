@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ForceVision - Rate Your Conversation</title>
+<style>
+  :root { --orange:#E88828; --charcoal:#2D2D2D; --gray:#6E6E6E; --light:#C8C8C8; --bg:#FBF3E7; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: Helvetica, Arial, sans-serif; color:var(--charcoal); background:#fff; }
+  .wrap { max-width: 680px; margin: 0 auto; padding: 20px 18px 40px; }
+  header { text-align:center; padding-top:8px; }
+  header img { width:min(360px, 85%); height:auto; }
+  .tagline { color:var(--orange); font-size:13px; font-weight:700; letter-spacing:2.5px; text-transform:uppercase; margin-top:10px; }
+  .rule { border:none; border-top:4px solid var(--orange); margin:16px 0 22px; }
+  #demoBar { display:none; background:#FFF3E0; border:1px solid var(--orange); color:var(--charcoal);
+    border-radius:8px; padding:9px 12px; font-size:14px; text-align:center; margin-bottom:16px; }
+  .card { border:1px solid #E3E6E8; border-radius:14px; padding:34px 22px 30px; text-align:center; }
+  h1 { font-size:27px; font-weight:600; color:#37474F; margin:2px 0 6px; }
+  .sub { color:var(--gray); font-size:15px; margin:0 0 8px; }
+  .faces { display:flex; justify-content:center; gap:6px; margin:22px 0 4px; flex-wrap:nowrap; }
+  .face { background:none; border:none; cursor:pointer; padding:4px 2px; width:19%; }
+  .face .em { font-size:52px; line-height:1.15; display:block; filter:grayscale(1); opacity:.45; transition:all .15s ease; }
+  .face .lb { display:block; font-size:14px; color:#78909C; margin-top:7px; }
+  .face.sel .em { filter:none; opacity:1; transform:scale(1.18); }
+  .face.sel .lb { color:var(--charcoal); font-weight:700; }
+  #grace { display:none; margin-top:20px; font-size:15px; color:var(--gray); min-height:20px; }
+  .err { color:#B00020; font-size:14px; margin-top:14px; display:none; }
+  footer { background:var(--charcoal); color:#fff; margin:38px -18px -40px;
+    padding:24px 18px 28px; font-size:13px; text-align:center; line-height:1.7; }
+  footer .fname { font-size:16px; font-weight:700; letter-spacing:.4px; }
+  footer .ftag { color:var(--orange); font-size:11.5px; font-weight:700; letter-spacing:2.5px; text-transform:uppercase; margin-top:6px; }
+  #thanks { display:none; text-align:center; padding:26px 0 6px; }
+  #thanks .big { font-size:84px; line-height:1.2; }
+  #thanks h2 { color:var(--charcoal); font-size:23px; margin:8px 0 4px; }
+  #thanks p { color:var(--gray); font-size:15px; }
+  #wordBox { display:none; max-width:520px; margin:22px auto 0; }
+  #wordBox label { display:block; font-size:16px; font-weight:600; color:var(--charcoal); margin-bottom:8px; }
+  #wordBox textarea { width:100%; padding:11px 12px; font-size:16px; border:1px solid var(--light);
+    border-radius:8px; background:#fff; color:var(--charcoal); resize:vertical; font-family:inherit; text-align:left; }
+  #wordSend { background:#16181D; color:#fff; border:none; border-radius:9px; font-size:16px;
+    padding:11px 34px; cursor:pointer; margin-top:14px; min-width:150px; }
+  #wordSend:disabled { opacity:.4; cursor:default; }
+  #wordNote { color:#B00020; font-size:14px; margin-top:10px; }
+  #wordDone { display:none; color:var(--charcoal); font-size:15px; margin-top:20px; }
+  @media (max-width:520px){ .tagline{ letter-spacing:1.5px; } .face .em{ font-size:42px; } .face .lb{ font-size:12px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <img src="logo-master-web.png" alt="ForceVision">
+    <div class="tagline">Constant Vigilance. Asset Protection.</div>
+  </header>
+  <hr class="rule">
+
+  <div id="demoBar">Demo — nothing on this page is sent.</div>
+
+  <div class="card" id="card">
+    <h1 id="headline">Rate your conversation</h1>
+    <p class="sub" id="subline">How did we do? Tap a face.</p>
+    <div class="faces" id="faces">
+      <button type="button" class="face" data-v="1" data-label="Terrible"><span class="em">&#128545;</span><span class="lb">Terrible</span></button>
+      <button type="button" class="face" data-v="2" data-label="Bad"><span class="em">&#128577;</span><span class="lb">Bad</span></button>
+      <button type="button" class="face" data-v="3" data-label="OK"><span class="em">&#128528;</span><span class="lb">OK</span></button>
+      <button type="button" class="face" data-v="4" data-label="Great"><span class="em">&#128512;</span><span class="lb">Great</span></button>
+      <button type="button" class="face" data-v="5" data-label="Amazing"><span class="em">&#129321;</span><span class="lb">Amazing</span></button>
+    </div>
+    <div id="grace" aria-live="polite"></div>
+    <div class="err" id="err">Something went wrong and your rating was not sent. Please tap your face again, or call us at 289-288-3954.</div>
+  </div>
+
+  <div id="thanks">
+    <div class="big" id="thanksFace"></div>
+    <h2>Thank you.</h2>
+    <p>Your rating is with the ForceVision team.</p>
+    <div id="wordBox">
+      <label for="wordText">Want to add a word?</label>
+      <textarea id="wordText" rows="3" maxlength="1000" placeholder="Tell us more (optional)"></textarea>
+      <button type="button" id="wordSend">Send</button>
+      <div id="wordNote"></div>
+    </div>
+    <p id="wordDone">Thank you — your words are with the team too.</p>
+  </div>
+
+  <footer>
+    <div class="fname">ForceVision</div>
+    2390 Prospect St, Burlington, ON L7R 2A8<br>
+    289-288-3954 &nbsp;·&nbsp; support@forcevision.ca &nbsp;·&nbsp; forcevision.ca
+    <div class="ftag">Constant Vigilance. Asset Protection.</div>
+  </footer>
+</div>
+
+<script>
+  var SB_URL = 'https://hpwfkgoduruigsikqtre.supabase.co';
+  var SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imhwd2ZrZ29kdXJ1aWdzaWtxdHJlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU1NzQwNjcsImV4cCI6MjExMTE1MDA2N30._Is4TD8na5wFMqfnlF92nGA_pH45J313pPkXtcSGW-o';
+
+  var q = new URLSearchParams(location.search);
+  var contactId = q.get('c');
+  var contactName = q.get('name') || '';
+  var company = q.get('client') || '';
+  var channel = q.get('ch') || '';
+  var topic = (q.get('t') || 'conversation').replace(/[<>"']/g, '').slice(0, 60).trim() || 'conversation';
+  var withName = (q.get('w') || '').replace(/[<>"']/g, '').slice(0, 40).trim();
+  document.getElementById('headline').textContent = withName ? 'How was your ' + topic + ' with ' + withName + ' yesterday?' : 'Rate your ' + topic;
+  if (company) document.getElementById('subline').textContent = 'How did we do? Tap a face.';
+
+  // demo=1: the whole flow runs on this device only — nothing is sent anywhere.
+  var demo = q.get('demo') === '1';
+  if (demo) document.getElementById('demoBar').style.display = 'block';
+
+  var GRACE_MS = 3000;
+  var chosen = 0, chosenLabel = '', chosenEmoji = '';
+  var graceTimer = null, countTimer = null, graceEnds = 0;
+  var sending = false, sent = false, ratingId = 0;
+  var faces = document.querySelectorAll('.face');
+  var graceEl = document.getElementById('grace');
+  var errEl = document.getElementById('err');
+
+  function stopGrace() {
+    if (graceTimer) { clearTimeout(graceTimer); graceTimer = null; }
+    if (countTimer) { clearInterval(countTimer); countTimer = null; }
+  }
+  function graceText(n) {
+    graceEl.textContent = chosenLabel + ' — sending in ' + n + '… tap a different face to change.';
+  }
+  function startGrace() {
+    stopGrace();
+    graceEnds = Date.now() + GRACE_MS;
+    graceEl.style.display = 'block';
+    graceText(Math.ceil(GRACE_MS / 1000));
+    countTimer = setInterval(function () {
+      var left = Math.max(0, Math.ceil((graceEnds - Date.now()) / 1000));
+      if (left > 0) graceText(left);
+    }, 200);
+    graceTimer = setTimeout(sendRating, GRACE_MS);
+  }
+  function pick(f) {
+    if (sending || sent) return;
+    faces.forEach(function (x) { x.classList.remove('sel'); });
+    f.classList.add('sel');
+    chosen = parseInt(f.dataset.v, 10);
+    chosenLabel = f.dataset.label;
+    chosenEmoji = f.querySelector('.em').textContent;
+    errEl.style.display = 'none';
+    startGrace();
+  }
+  faces.forEach(function (f) { f.addEventListener('click', function () { pick(f); }); });
+
+  // A link may pre-pick a face (?r=1..5). It is only highlighted: a rating is
+  // never sent without a real tap, so a mail scanner or an accidental open
+  // cannot rate by itself. One tap on any face starts the send.
+  var pre = parseInt(q.get('r') || '', 10);
+  if (pre >= 1 && pre <= 5) faces.forEach(function (f) {
+    if (parseInt(f.dataset.v, 10) === pre) {
+      f.classList.add('sel');
+      chosen = pre;
+      chosenLabel = f.dataset.label;
+      chosenEmoji = f.querySelector('.em').textContent;
+    }
+  });
+
+  function postNotify(body) {
+    return fetch(SB_URL + '/functions/v1/rating-notify', {
+      method: 'POST',
+      headers: {
+        'apikey': SB_KEY,
+        'Authorization': 'Bearer ' + SB_KEY,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(body)
+    }).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json().catch(function () { return {}; });
+    });
+  }
+
+  function sendRating() {
+    if (!chosen || sending || sent) return;
+    stopGrace();
+    sending = true;
+    graceEl.style.display = 'block';
+    graceEl.textContent = 'Sending…';
+    var body = {
+      contact_name: contactName,
+      company: company,
+      channel: channel,
+      topic: topic,
+      rated_name: withName,
+      rating: chosen,
+      rating_label: chosenLabel,
+      comment: '',
+      user_agent: navigator.userAgent || ''
+    };
+    if (contactId && /^\d+$/.test(contactId)) body.contact_id = parseInt(contactId, 10);
+    var done = demo
+      ? new Promise(function (res) { setTimeout(function () { res({ id: 0 }); }, 400); })
+      : postNotify(body);
+    done.then(function (data) {
+      sending = false; sent = true;
+      ratingId = data && data.id ? (parseInt(data.id, 10) || 0) : 0;
+      document.getElementById('card').style.display = 'none';
+      document.getElementById('thanksFace').textContent = chosenEmoji;
+      document.getElementById('thanks').style.display = 'block';
+      if (ratingId > 0 || demo) document.getElementById('wordBox').style.display = 'block';
+      window.scrollTo(0, 0);
+    }).catch(function (e) {
+      sending = false;
+      graceEl.style.display = 'none';
+      errEl.textContent = 'Something went wrong and your rating was not sent. Please tap your face again, or call us at 289-288-3954. (' + (e && e.message ? e.message : 'network error') + ')';
+      errEl.style.display = 'block';
+    });
+  }
+
+  // Optional comment, AFTER the rating is already saved: it is attached to the
+  // same rating row through rating-notify's { id, comment } path.
+  document.getElementById('wordSend').addEventListener('click', function () {
+    var ta = document.getElementById('wordText');
+    var note = document.getElementById('wordNote');
+    var btn = document.getElementById('wordSend');
+    var text = ta.value.trim();
+    if (!text) {
+      note.textContent = 'The box is empty — type a word first, or just close this page. Your rating is already in.';
+      return;
+    }
+    btn.disabled = true;
+    btn.textContent = 'Sending…';
+    note.textContent = '';
+    var done = demo
+      ? new Promise(function (res) { setTimeout(function () { res({ commented: 1 }); }, 400); })
+      : postNotify({ id: ratingId, comment: text });
+    done.then(function (data) {
+      if (!data || data.commented !== 1) throw new Error('noted');
+      document.getElementById('wordBox').style.display = 'none';
+      document.getElementById('wordDone').style.display = 'block';
+    }).catch(function () {
+      btn.disabled = false;
+      btn.textContent = 'Send';
+      note.textContent = 'Your rating is saved. The comment did not send — you can call us at 289-288-3954.';
+    });
+  });
+</script>
+</body>
+</html>
