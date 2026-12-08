@@ -149,18 +149,24 @@
   }
   faces.forEach(function (f) { f.addEventListener('click', function () { pick(f); }); });
 
-  // A link may pre-pick a face (?r=1..5). It is only highlighted: a rating is
-  // never sent without a real tap, so a mail scanner or an accidental open
-  // cannot rate by itself. One tap on any face starts the send.
+  // A link may pre-pick a face (?r=1..5) — the faces-in-the-email links use
+  // it. The face is highlighted AND the same grace countdown starts on its
+  // own, so the tap on the face in the email is effectively the rating tap.
+  // Tapping a different face before the countdown ends switches the choice
+  // and restarts the countdown, exactly like a manual tap. In demo mode the
+  // countdown still runs but nothing is ever sent.
   var pre = parseInt(q.get('r') || '', 10);
-  if (pre >= 1 && pre <= 5) faces.forEach(function (f) {
-    if (parseInt(f.dataset.v, 10) === pre) {
-      f.classList.add('sel');
-      chosen = pre;
-      chosenLabel = f.dataset.label;
-      chosenEmoji = f.querySelector('.em').textContent;
-    }
-  });
+  if (pre >= 1 && pre <= 5) {
+    faces.forEach(function (f) {
+      if (parseInt(f.dataset.v, 10) === pre) {
+        f.classList.add('sel');
+        chosen = pre;
+        chosenLabel = f.dataset.label;
+        chosenEmoji = f.querySelector('.em').textContent;
+      }
+    });
+    if (chosen) startGrace();
+  }
 
   function postNotify(body) {
     return fetch(SB_URL + '/functions/v1/rating-notify', {
