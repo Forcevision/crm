@@ -5,7 +5,7 @@
   const DAY = 86400000;
   // Stage reminders: a deal with no update for this many days in its stage emails its owner (weekdays, 8 AM). Keep in step with STAGE_DAYS in supabase/functions/notify.
   const STAGE_DAYS = { 'New lead': 2, 'Contacted': 4, 'Site visit': 3, 'Proposal sent': 3, 'Negotiation': 5 };
-  const APP_VERSION = '20261209b'; // must match app.js?v= in index.html; used by the self-update check
+  const APP_VERSION = '20261209c'; // must match app.js?v= in index.html; used by the self-update check
   let TEAM = ['Zoltan', 'Motasim', 'Maham'];
   let CO = 'ForceVision', companyId = null, myCompanies = [], members = []; // signed in: the company being viewed and its team
   const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -1621,10 +1621,44 @@
     };
     $('#mb-pass').onkeydown = e => { if (e.key === 'Enter') btn.click(); };
   }
+  // ---------- Review before send (Dec 9, 2026) ----------
+  // Zoltan's rule: nothing in the CRM sends with one press. Every email
+  // that goes out through sendEmail first opens this review: who it goes
+  // to, who it goes from, the subject, any attachment names, and the body
+  // rendered as the recipient will see it. Only "Send it" sends. "Back",
+  // a click on the backdrop, and Escape all count as Back: nothing is
+  // sent and nothing is logged. While a review is open, further send
+  // presses are ignored, so nothing can stack up or send twice.
+  let reviewOpen = false;
+  function reviewEmail(m, c) {
+    if (reviewOpen) return Promise.resolve(false);
+    reviewOpen = true;
+    return new Promise(resolve => {
+      const wrap = document.createElement('div');
+      wrap.setAttribute('style', 'position:fixed;inset:0;z-index:1000;background:rgba(15,28,43,.45);display:flex;align-items:center;justify-content:center;padding:16px');
+      const toLine = c && c.name ? `${esc(c.name)} &lt;${esc(m.to)}&gt;` : esc(m.to);
+      const fromLine = LIVE ? esc(myEmail || 'your ForceVision mailbox') : 'Demo only: nothing is really sent';
+      const ccLine = m.cc && String(m.cc).trim() ? `<p style="margin:0 0 6px;font-size:14px"><b>Cc:</b> ${esc(m.cc)}</p>` : '';
+      const atts = (m.attachments || []).filter(a => a && a.filename);
+      const attLine = atts.length ? `<p style="margin:0 0 6px;font-size:14px"><b>Attached:</b> ${atts.map(a => esc(a.filename)).join(', ')}</p>` : '';
+      const body = m.html ? m.html : bodyHtml(m.text || '');
+      wrap.innerHTML = `<div style="background:#fff;border-radius:12px;max-width:640px;width:100%;max-height:88vh;overflow:auto;padding:18px;box-shadow:0 12px 40px rgba(0,0,0,.25)"><p style="margin:0 0 12px;font-size:15px;font-weight:600;line-height:1.45">Review before it goes. Nothing is sent until you press Send it.</p><p style="margin:0 0 6px;font-size:14px"><b>To:</b> ${toLine}</p><p style="margin:0 0 6px;font-size:14px"><b>From:</b> ${fromLine}</p><p style="margin:0 0 6px;font-size:14px"><b>Subject:</b> ${esc(m.subject || '')}</p>${ccLine}${attLine}<div style="border:1px solid #dfe3e6;border-radius:8px;padding:12px;margin:10px 0 14px;overflow:auto">${body}</div><div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="secondary" data-rv="back">Back</button><button type="button" class="primary" data-rv="send">Send it</button></div></div>`;
+      const done = val => { reviewOpen = false; document.removeEventListener('keydown', onKey); wrap.remove(); resolve(val); };
+      const onKey = e => { if (e.key === 'Escape') done(false); };
+      wrap.addEventListener('click', e => { if (e.target === wrap) done(false); });
+      wrap.querySelector('[data-rv="send"]').onclick = () => done(true);
+      wrap.querySelector('[data-rv="back"]').onclick = () => done(false);
+      document.addEventListener('keydown', onKey);
+      document.body.appendChild(wrap);
+      wrap.querySelector('[data-rv="back"]').focus();
+    });
+  }
   // Sends one email and adds the saved note locally. Returns the note, or null if it was not sent.
+  // Every send passes the review above first; Back there returns null here, so nothing is sent or logged.
   async function sendEmail(btn, x, c, m) {
     if (!m.to.trim()) { toast('Add who it goes to'); return null; }
     if (!m.subject) { toast('Add a subject'); return null; }
+    if (!(await reviewEmail(m, c))) return null;
     let n;
     if (LIVE) {
       if (mailboxOk === false) { $('#mailConnect').hidden = false; $('#mb-pass').focus(); toast('Connect your mailbox first'); return null; }
@@ -1936,7 +1970,7 @@
       </form>
       <div class="actions"><button class="primary" id="saveContact">${isNew ? 'Create contact' : 'Save changes'}</button></div>
       ${isNew ? '' : `${assocHtml}${composeBox(c)}<h3>Notes</h3>${noteList(c.log)}<div class="actions"><button type="button" class="secondary" id="cLogEmailBtn">Log email</button></div>${logEmailBox('c')}<div class="note-add"><input id="cNoteText" placeholder="Add a note" aria-label="Add a note"><button class="secondary" id="cAddNote">Add</button></div><h3>Attachments</h3><div id="cAttachList"><p class="empty">Loading files...</p></div><div class="note-add"><input type="file" id="cAttachFile" aria-label="Choose a file to attach"><button class="secondary" id="cAttachAdd">Attach file</button></div><h3>Forms this client has filled in</h3><div id="cFormsList"><p class="empty">Loading forms...</p></div><h3>Ask for a rating</h3><div class="field full"><label for="cRatingTemplate">Rating question</label><select id="cRatingTemplate">${(ratingTemplates || normalizeRatingTemplates(RATING_TEMPLATES_FALLBACK)).map(t => `<option value="${esc(t.label)}" ${t.topic === 'conversation' ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}<option value="__custom">Custom…</option></select></div><div class="field full" id="cRatingTopicWrap" hidden><label for="cRatingTopic">What are they rating?</label><input id="cRatingTopic" list="ratingTopicList" value="conversation"><datalist id="ratingTopicList"><option value="conversation"></option><option value="phone call"></option><option value="site visit"></option><option value="installation"></option><option value="monitoring service"></option></datalist></div><p class="draft-meta" id="cRatingPreview"></p><p class="draft-meta">Blue buttons send an email right away. Grey buttons only copy a link and send nothing, so you can paste the link into a text message yourself. Hold your mouse over any button to read exactly what it does.</p><div class="actions">${c.email ? '<button type="button" class="primary" id="cRatingSend" title="Sends the rating email to this client now. The five faces are right inside the email. The client taps one face, the rating page opens with that face already picked, and they can add a comment.">Send the rating email</button> ' : ''}<button type="button" class="secondary" id="cRatingLink" title="Copies this client's rating link to your clipboard. Nothing is sent. Use it when you want to paste the link into your own text message or email instead of sending the rating email.">Copy the client's rating link</button></div>${c.email ? '' : '<p class="draft-meta">No email address on this record, so there is no email button. Copy the link and send it another way.</p>'}<h3>Start-up form</h3><p class="draft-meta">The form a new client fills in before their pilot starts. Their answers land back on this record.</p><div class="actions">${c.email ? '<button type="button" class="primary" id="cStartUpSend" title="Emails this client their start-up form now. The form asks about their property, their cameras today, and what they want the monitoring to do.">Send the start-up form by email</button> ' : ''}<button type="button" class="secondary" id="cStartUpLink" title="Copies this client's start-up form link to your clipboard. Nothing is sent.">Copy the start-up form link</button></div><h3>Alert form</h3><p class="draft-meta">The form where the client tells us who should get alerts. There is no email button for this one, copy the link and send it to them yourself.</p><div class="actions"><button type="button" class="secondary" id="cAlertLink" title="Copies this client's alert form link to your clipboard. Nothing is sent. The client uses it to tell us who gets alerts and when.">Copy the alert form link</button></div>${c.email ? '<h3>Pilot disclaimer</h3><p class="draft-meta">Only for pilot clients. Sends the one-page disclaimer email, exactly as approved, with the PDF attached. It asks you to confirm before it sends.</p><div class="actions"><button type="button" class="primary" id="cDisclaimerSend" title="Sends the pilot disclaimer email to this client, with the one-page disclaimer PDF attached and read tracking on, so the read stamp lands on this record. It asks you to confirm first.">Send the pilot disclaimer by email</button></div>' : ''}
-<h3>Conversation ratings</h3><div id="cRatingsList"><p class="empty">Loading ratings...</p></div><h3>Service tickets</h3><div id="cTicketsList"><p class="empty">Loading tickets...</p></div><div class="actions"><button type="button" class="secondary" id="tkNewBtn">Open a ticket</button></div><div id="tkNewForm" hidden><div class="field full"><label for="tk-subject">The problem, in plain words</label><input id="tk-subject" placeholder="Main entrance cameras not working, and a few cameras not recording"></div><div class="field full"><label for="tk-covers">What it covers (the phrase the client emails use)</label><input id="tk-covers" placeholder="the main entrance cameras and the cameras that are not recording"></div><div class="field full"><label for="tk-faults">Faults, one per line, exactly as reported</label><textarea id="tk-faults" rows="3"></textarea></div><div class="actions"><button type="button" class="primary" id="tkCreate">Create ticket</button></div><p class="import-note">Creating the ticket prepares Email 1, “Your service ticket is created”, and parks it for Zoltan's OK go. Nothing is sent yet.</p></div><h3>Deals</h3><ul class="list">${related.map(x => `<li class="row" data-deal="${x.id}"><div class="row-main"><div class="row-title">${esc(x.title)}</div><div class="row-sub num">${money(x.value)}</div></div><div class="row-meta">${x.archived ? '<span class="pill">Archived</span>' : stagePill(x.stage)}</div></li>`).join('') || '<li class="empty">No deals yet.</li>'}</ul>`}
+<div id="cProposalSection"></div><h3>Conversation ratings</h3><div id="cRatingsList"><p class="empty">Loading ratings...</p></div><h3>Service tickets</h3><div id="cTicketsList"><p class="empty">Loading tickets...</p></div><div class="actions"><button type="button" class="secondary" id="tkNewBtn">Open a ticket</button></div><div id="tkNewForm" hidden><div class="field full"><label for="tk-subject">The problem, in plain words</label><input id="tk-subject" placeholder="Main entrance cameras not working, and a few cameras not recording"></div><div class="field full"><label for="tk-covers">What it covers (the phrase the client emails use)</label><input id="tk-covers" placeholder="the main entrance cameras and the cameras that are not recording"></div><div class="field full"><label for="tk-faults">Faults, one per line, exactly as reported</label><textarea id="tk-faults" rows="3"></textarea></div><div class="actions"><button type="button" class="primary" id="tkCreate">Create ticket</button></div><p class="import-note">Creating the ticket prepares Email 1, “Your service ticket is created”, and parks it for Zoltan's OK go. Nothing is sent yet.</p></div><h3>Deals</h3><ul class="list">${related.map(x => `<li class="row" data-deal="${x.id}"><div class="row-main"><div class="row-title">${esc(x.title)}</div><div class="row-sub num">${money(x.value)}</div></div><div class="row-meta">${x.archived ? '<span class="pill">Archived</span>' : stagePill(x.stage)}</div></li>`).join('') || '<li class="empty">No deals yet.</li>'}</ul>`}
     `, isNew ? {} : { contact: c.id });
     wirePhoneFormat($('#drawerBody'));
     attachPlaces($('#c-address'));
@@ -2243,6 +2277,61 @@
       list.innerHTML = rows.length ? `<ul class="list">${rows.map(r => `<li class="row"><div class="row-main"><div class="row-title">${esc(r.name)}</div><div class="row-sub num">${human(r.size || 0)}</div></div><div class="row-meta"><button class="secondary" data-att-open="${r.id}">Open</button> <button class="secondary" data-att-del="${r.id}">Remove</button></div></li>`).join('')}</ul>` : '<p class="empty">No files attached yet.</p>';
       list.querySelectorAll('[data-att-open]').forEach(b => b.onclick = async () => { const r = rows.find(k => k.id === +b.dataset.attOpen); const { data, error } = await sb.storage.from('attachments').createSignedUrl(r.path, 3600); if (error) return failed(error); window.open(data.signedUrl, '_blank'); });
       list.querySelectorAll('[data-att-del]').forEach(b => b.onclick = async () => { const r = rows.find(k => k.id === +b.dataset.attDel); if (!confirm('Remove ' + r.name + '?')) return; const { error } = await sb.storage.from('attachments').remove([r.path]); if (error) return failed(error); const d = await sb.from('attachments').delete().eq('id', r.id); if (d.error) return failed(d.error); toast('File removed'); load(); });
+      drawProposal(rows);
+    };
+    // ---------- Proposal send (Dec 9, 2026) ----------
+    // The Proposal group appears only when this record has BOTH a file
+    // whose name contains "Proposal" (the newest one wins) AND a note
+    // starting "Proposal cover note:". The note is the whole email (see
+    // parseCoverNote below for how subject and body are taken from it).
+    // Nothing about any client is written in the code; it all comes from
+    // the record. The send goes through sendEmail with the PDF attached,
+    // so it passes the same review as every other CRM email.
+    // The cover note is the whole email. Canonical format (the note box is
+    // a single-line field, so line breaks do not survive storage): the
+    // note is one line of segments split by "¶" markers: the first
+    // segment is the subject, the rest are the body paragraphs, in order,
+    // word for word as written. The body is rejoined with a blank line
+    // between paragraphs. If a cover note has no markers (an earlier
+    // collapsed copy), the fallback splits it at the body's greeting
+    // ("Hello ..."): the subject runs from the prefix to the greeting and
+    // the body is the rest, as one paragraph.
+    const parseCoverNote = noteText => {
+      const raw = String(noteText || '').slice('Proposal cover note:'.length);
+      if (raw.includes('¶')) {
+        const segs = raw.split('¶').map(s => s.trim()).filter(Boolean);
+        return { subject: segs[0] || '', text: segs.slice(1).join('\n\n') };
+      }
+      const flat = raw.replace(/^\s+/, '');
+      const gi = flat.indexOf('Hello ');
+      if (gi > 0) return { subject: flat.slice(0, gi).replace(/\s+/g, ' ').trim(), text: flat.slice(gi).replace(/\s+$/, '') };
+      const cut = flat.indexOf('\n');
+      return { subject: (cut < 0 ? flat : flat.slice(0, cut)).trim(), text: (cut < 0 ? '' : flat.slice(cut + 1)).replace(/^\s+/, '').replace(/\s+$/, '') };
+    };
+    const drawProposal = rows => {
+      const sec = $('#cProposalSection'); if (!sec) return;
+      const cover = (c.log || []).filter(n => String(n.text || '').startsWith('Proposal cover note:')).sort((a, b) => String(a.at || '').localeCompare(String(b.at || ''))).pop();
+      const file = [...rows].reverse().find(r => String(r.name || '').includes('Proposal'));
+      if (!cover || !file) { sec.innerHTML = ''; return; }
+      sec.innerHTML = `<h3>Proposal</h3><p class="draft-meta">Blue buttons send an email, after you review it.</p><p class="draft-meta">File: ${esc(file.name)}</p>${c.email ? '<div class="actions"><button type="button" class="primary" id="cProposalSend" title="Opens a review of the proposal email first: who it goes to, the subject, the whole cover note, and the proposal PDF named as the attachment. Nothing sends until you press Send it in the review.">Send the proposal by email</button></div>' : '<p class="draft-meta">No email address on this record, so there is no email button.</p>'}`;
+      const btn = sec.querySelector('#cProposalSend'); if (!btn) return;
+      btn.onclick = async () => {
+        const { subject, text } = parseCoverNote(cover.text);
+        if (!subject || !text) { toast('The cover note needs a subject and a body that starts with the greeting'); return; }
+        let pdfB64 = '';
+        try {
+          const { data, error } = await sb.storage.from('attachments').download(file.path);
+          if (error || !data) throw new Error('download failed');
+          pdfB64 = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1] || ''); fr.onerror = () => rej(new Error('read failed')); fr.readAsDataURL(data); });
+          if (!pdfB64) throw new Error('read failed');
+        } catch { toast('The proposal file could not be loaded, so nothing was sent.'); return; }
+        // The sender's own signature goes under the cover note, appended
+        // here (before sendEmail, so the review shows it too) with the
+        // same sigText()/sigHtml() pair the compose box uses.
+        const n = await sendEmail(btn, null, c, { to: c.email, cc: '', subject, text: `${text}\n\n${sigText()}`, html: `${bodyHtml(text)}<br>${sigHtml()}`, attachments: [{ filename: file.name, content_type: file.mime || 'application/pdf', content_base64: pdfB64 }] });
+        if (!n) return;
+        note(c, `Proposal emailed to ${c.email}: "${subject}" with ${file.name} attached`, null, 'log'); saveContact(c); openContact(c.id);
+      };
     };
     const load = async () => { if (!LIVE) { draw([]); return; } const { data, error } = await sb.from('attachments').select('*').eq('contact_id', c.id).order('created_at'); if (error) { list.innerHTML = '<p class="empty">Files could not be loaded.</p>'; return; } draw(data || []); };
     load();
