@@ -5,7 +5,7 @@
   const DAY = 86400000;
   // Stage reminders: a deal with no update for this many days in its stage emails its owner (weekdays, 8 AM). Keep in step with STAGE_DAYS in supabase/functions/notify.
   const STAGE_DAYS = { 'New lead': 2, 'Contacted': 4, 'Site visit': 3, 'Proposal sent': 3, 'Negotiation': 5 };
-  const APP_VERSION = '20261209d'; // must match app.js?v= in index.html; used by the self-update check
+  const APP_VERSION = '20261209e'; // must match app.js?v= in index.html; used by the self-update check
   let TEAM = ['Zoltan', 'Motasim', 'Maham'];
   let CO = 'ForceVision', companyId = null, myCompanies = [], members = []; // signed in: the company being viewed and its team
   const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -999,6 +999,89 @@
     ratingTemplatesFor = companyId;
     return ratingTemplates;
   }
+  // ---------- Rating question editor ----------
+  // Zoltan's ask (Dec 9, 2026): the team changes the words themselves,
+  // in the app, not in the database. This editor lists every template
+  // in the workspace (active and retired), each with label, topic,
+  // question and order fields and an "In the list" toggle, and saves
+  // through the same Supabase client (the rating_templates policies
+  // already permit member insert/update; there is no delete, retiring
+  // is active = false). Saving refreshes the picker on the open record.
+  let ratingEditorOpen = false;
+  async function loadAllRatingTemplates() {
+    if (!LIVE || !companyId) return normalizeRatingTemplates(RATING_TEMPLATES_FALLBACK).map(t => ({ ...t, id: null, active: true }));
+    const { data, error } = await sb.from('rating_templates').select('id,label,topic,question,sort_order,active').eq('company_id', companyId).order('sort_order');
+    if (error) throw error;
+    return (data || []).map(t => ({ id: t.id, label: String(t.label || ''), topic: String(t.topic || ''), question: String(t.question || ''), sort_order: +t.sort_order || 0, active: t.active !== false }));
+  }
+  function openRatingTemplateEditor(onSaved) {
+    if (ratingEditorOpen) return;
+    ratingEditorOpen = true;
+    const wrap = document.createElement('div');
+    wrap.setAttribute('style', 'position:fixed;inset:0;z-index:1000;background:rgba(15,28,43,.45);display:flex;align-items:center;justify-content:center;padding:16px');
+    wrap.innerHTML = `<div style="background:#fff;border-radius:12px;max-width:680px;width:100%;max-height:88vh;overflow:auto;padding:18px;box-shadow:0 12px 40px rgba(0,0,0,.25)"><p style="margin:0 0 6px;font-size:15px;font-weight:600">Rating questions</p><p style="margin:0 0 12px;font-size:13px;color:#555;line-height:1.45">These are the questions in the picker on every client record. Change the words and press Save on that row. The client is asked the question exactly as written. Type {name} where the first name of the person they dealt with should go. Untick “In the list” to retire a question without deleting it.${LIVE ? '' : ' Demo only: changes are not saved.'}</p><div data-ed="rows"><p style="font-size:13px;color:#555">Loading…</p></div><div style="border-top:1px solid #e3e6e8;margin-top:14px;padding-top:12px"><p style="margin:0 0 8px;font-size:14px;font-weight:600">Add a question</p><label style="display:block;font-size:12px;color:#555;margin-bottom:2px">Name in the list</label><input data-ed="newlabel" type="text" style="width:100%;margin-bottom:8px" placeholder="For example: Delivery"><label style="display:block;font-size:12px;color:#555;margin-bottom:2px">The question, word for word</label><input data-ed="newquestion" type="text" style="width:100%;margin-bottom:8px" placeholder="How was your delivery with {name} yesterday?"><label style="display:block;font-size:12px;color:#555;margin-bottom:2px">Topic (the short name saved on the rating)</label><input data-ed="newtopic" type="text" style="width:100%;margin-bottom:8px" placeholder="delivery"><div style="display:flex;gap:8px;align-items:center"><button type="button" class="primary" data-ed="add">Add this question</button><span data-ed="addmsg" style="font-size:13px;color:#555"></span></div></div><div style="display:flex;justify-content:flex-end;margin-top:14px"><button type="button" class="secondary" data-ed="close">Close</button></div></div>`;
+    const done = () => { ratingEditorOpen = false; document.removeEventListener('keydown', onKey); wrap.remove(); };
+    const onKey = e => { if (e.key === 'Escape') done(); };
+    wrap.addEventListener('click', e => { if (e.target === wrap) done(); });
+    wrap.querySelector('[data-ed="close"]').onclick = done;
+    document.addEventListener('keydown', onKey);
+    document.body.appendChild(wrap);
+    const rowsBox = wrap.querySelector('[data-ed="rows"]');
+    const rowHtml = t => `<div data-row style="border:1px solid #dfe3e6;border-radius:8px;padding:10px;margin-bottom:10px"><label style="display:block;font-size:12px;color:#555;margin-bottom:2px">Name in the list</label><input data-f="label" type="text" style="width:100%;margin-bottom:6px" value="${esc(t.label)}"><label style="display:block;font-size:12px;color:#555;margin-bottom:2px">The question, word for word</label><input data-f="question" type="text" style="width:100%;margin-bottom:6px" value="${esc(t.question)}"><div style="display:flex;gap:8px;flex-wrap:wrap"><span style="flex:2;min-width:140px"><label style="display:block;font-size:12px;color:#555;margin-bottom:2px">Topic</label><input data-f="topic" type="text" style="width:100%" value="${esc(t.topic)}"></span><span style="flex:0 0 70px"><label style="display:block;font-size:12px;color:#555;margin-bottom:2px">Order</label><input data-f="sort" type="number" style="width:100%" value="${t.sort_order}"></span><label style="display:flex;gap:6px;align-items:center;font-size:13px;padding-top:16px"><input data-f="active" type="checkbox" ${t.active ? 'checked' : ''}> In the list</label></div><div style="display:flex;gap:8px;align-items:center;margin-top:8px"><button type="button" class="primary" data-f="save">Save</button><span data-f="msg" style="font-size:13px;color:#555"></span></div></div>`;
+    const afterSave = () => { ratingTemplates = null; ratingTemplatesFor = null; if (onSaved) onSaved(); };
+    const wireRow = (box, t) => {
+      const saveBtn = box.querySelector('[data-f="save"]');
+      saveBtn.onclick = async () => {
+        const label = box.querySelector('[data-f="label"]').value.trim();
+        const question = box.querySelector('[data-f="question"]').value.trim();
+        const topic = box.querySelector('[data-f="topic"]').value.trim();
+        const sort = parseInt(box.querySelector('[data-f="sort"]').value, 10) || 0;
+        const active = box.querySelector('[data-f="active"]').checked;
+        const msg = box.querySelector('[data-f="msg"]');
+        if (!label) { msg.textContent = 'Give it a name first.'; return; }
+        if (!question) { msg.textContent = 'The question is empty.'; return; }
+        saveBtn.disabled = true; msg.textContent = 'Saving…';
+        try {
+          if (LIVE && t.id != null) {
+            const { error } = await sb.from('rating_templates').update({ label, topic, question, sort_order: sort, active, updated_at: new Date().toISOString() }).eq('id', t.id);
+            if (error) throw error;
+          } else if (LIVE) {
+            const { data, error } = await sb.from('rating_templates').insert({ company_id: companyId, label, topic, question, sort_order: sort, active }).select('id').single();
+            if (error) throw error;
+            t.id = data.id;
+          }
+          Object.assign(t, { label, topic, question, sort_order: sort, active });
+          msg.textContent = 'Saved.';
+          afterSave();
+        } catch (e) { msg.textContent = 'Could not save: ' + (e.message || e); }
+        saveBtn.disabled = false;
+      };
+    };
+    let rows = [];
+    const draw = () => { rowsBox.innerHTML = rows.length ? rows.map(rowHtml).join('') : '<p style="font-size:13px;color:#555">No questions yet. Add the first one below.</p>'; [...rowsBox.querySelectorAll('[data-row]')].forEach((box, i) => wireRow(box, rows[i])); };
+    loadAllRatingTemplates().then(list => { rows = list; draw(); }).catch(e => { rowsBox.innerHTML = `<p style="font-size:13px;color:#a33">Could not load the questions: ${esc(e.message || e)}</p>`; });
+    wrap.querySelector('[data-ed="add"]').onclick = async () => {
+      const label = wrap.querySelector('[data-ed="newlabel"]').value.trim();
+      const question = wrap.querySelector('[data-ed="newquestion"]').value.trim();
+      const topic = wrap.querySelector('[data-ed="newtopic"]').value.trim();
+      const msg = wrap.querySelector('[data-ed="addmsg"]');
+      if (!label) { msg.textContent = 'Give it a name first.'; return; }
+      if (!question) { msg.textContent = 'Write the question first.'; return; }
+      const t = { id: null, label, topic, question, sort_order: (rows.reduce((m, r) => Math.max(m, r.sort_order), 0) || 0) + 1, active: true };
+      msg.textContent = 'Adding…';
+      try {
+        if (LIVE) {
+          const { data, error } = await sb.from('rating_templates').insert({ company_id: companyId, label, topic, question, sort_order: t.sort_order, active: true }).select('id').single();
+          if (error) throw error;
+          t.id = data.id;
+        }
+        rows.push(t); rows.sort((a, b) => a.sort_order - b.sort_order); draw();
+        wrap.querySelector('[data-ed="newlabel"]').value = ''; wrap.querySelector('[data-ed="newquestion"]').value = ''; wrap.querySelector('[data-ed="newtopic"]').value = '';
+        msg.textContent = 'Added. It is in the picker now.';
+        afterSave();
+      } catch (e) { msg.textContent = 'Could not add: ' + (e.message || e); }
+    };
+  }
   const resolveTemplateQuestion = (question, firstName) => {
     const q = String(question || '');
     if (!q.includes('{name}')) return q;
@@ -1658,6 +1741,16 @@
   async function sendEmail(btn, x, c, m) {
     if (!m.to.trim()) { toast('Add who it goes to'); return null; }
     if (!m.subject) { toast('Add a subject'); return null; }
+    // Standing rule (Zoltan, Dec 9, 2026): support@ is copied on every
+    // email the CRM sends out, automatically. It is added here, before
+    // the review, so the review window shows the Cc line and nothing
+    // goes out without it being visible. Never duplicated, and never
+    // added when the email itself goes to support@.
+    const SUPPORT_CC = 'support@forcevision.ca';
+    if (!String(m.to).toLowerCase().includes(SUPPORT_CC)) {
+      const ccs = String(m.cc || '').split(',').map(s => s.trim()).filter(Boolean);
+      if (!ccs.some(a => a.toLowerCase() === SUPPORT_CC)) { ccs.push(SUPPORT_CC); m = { ...m, cc: ccs.join(', ') }; }
+    }
     if (!(await reviewEmail(m, c))) return null;
     let n;
     if (LIVE) {
@@ -1971,7 +2064,7 @@
         ${isNew ? '<div class="field full"><label for="c-first">First note (optional)</label><textarea id="c-first" name="first"></textarea></div>' : ''}
       </form>
       <div class="actions"><button class="primary" id="saveContact">${isNew ? 'Create contact' : 'Save changes'}</button></div>
-      ${isNew ? '' : `${assocHtml}${composeBox(c)}<h3>Notes</h3>${noteList(c.log)}<div class="actions"><button type="button" class="secondary" id="cLogEmailBtn">Log email</button></div>${logEmailBox('c')}<div class="note-add"><input id="cNoteText" placeholder="Add a note" aria-label="Add a note"><button class="secondary" id="cAddNote">Add</button></div><h3>Attachments</h3><div id="cAttachList"><p class="empty">Loading files...</p></div><div class="note-add"><input type="file" id="cAttachFile" aria-label="Choose a file to attach"><button class="secondary" id="cAttachAdd">Attach file</button></div><h3>Forms this client has filled in</h3><div id="cFormsList"><p class="empty">Loading forms...</p></div><h3>Ask for a rating</h3><div class="field full"><label for="cRatingTemplate">Rating question</label><select id="cRatingTemplate">${(ratingTemplates || normalizeRatingTemplates(RATING_TEMPLATES_FALLBACK)).map(t => `<option value="${esc(t.label)}" ${t.topic === 'conversation' ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}<option value="__custom">Custom…</option></select></div><div class="field full" id="cRatingTopicWrap" hidden><label for="cRatingTopic">What are they rating?</label><input id="cRatingTopic" list="ratingTopicList" value="conversation"><datalist id="ratingTopicList"><option value="conversation"></option><option value="phone call"></option><option value="site visit"></option><option value="installation"></option><option value="monitoring service"></option></datalist></div><p class="draft-meta" id="cRatingPreview"></p><p class="draft-meta">Blue buttons send an email right away. Grey buttons only copy a link and send nothing, so you can paste the link into a text message yourself. Hold your mouse over any button to read exactly what it does.</p><div class="actions">${c.email ? '<button type="button" class="primary" id="cRatingSend" title="Sends the rating email to this client now. The five faces are right inside the email. The client taps one face, the rating page opens with that face already picked, and they can add a comment.">Send the rating email</button> ' : ''}<button type="button" class="secondary" id="cRatingLink" title="Copies this client's rating link to your clipboard. Nothing is sent. Use it when you want to paste the link into your own text message or email instead of sending the rating email.">Copy the client's rating link</button></div>${c.email ? '' : '<p class="draft-meta">No email address on this record, so there is no email button. Copy the link and send it another way.</p>'}<h3>Start-up form</h3><p class="draft-meta">The form a new client fills in before their pilot starts. Their answers land back on this record.</p><div class="actions">${c.email ? '<button type="button" class="primary" id="cStartUpSend" title="Emails this client their start-up form now. The form asks about their property, their cameras today, and what they want the monitoring to do.">Send the start-up form by email</button> ' : ''}<button type="button" class="secondary" id="cStartUpLink" title="Copies this client's start-up form link to your clipboard. Nothing is sent.">Copy the start-up form link</button></div><h3>Alert form</h3><p class="draft-meta">The form where the client tells us who should get alerts. There is no email button for this one, copy the link and send it to them yourself.</p><div class="actions"><button type="button" class="secondary" id="cAlertLink" title="Copies this client's alert form link to your clipboard. Nothing is sent. The client uses it to tell us who gets alerts and when.">Copy the alert form link</button></div>${c.email ? '<h3>Pilot disclaimer</h3><p class="draft-meta">Only for pilot clients. Sends the one-page disclaimer email, exactly as approved, with the PDF attached. It asks you to confirm before it sends.</p><div class="actions"><button type="button" class="primary" id="cDisclaimerSend" title="Sends the pilot disclaimer email to this client, with the one-page disclaimer PDF attached and read tracking on, so the read stamp lands on this record. It asks you to confirm first.">Send the pilot disclaimer by email</button></div>' : ''}
+      ${isNew ? '' : `${assocHtml}${composeBox(c)}<h3>Notes</h3>${noteList(c.log)}<div class="actions"><button type="button" class="secondary" id="cLogEmailBtn">Log email</button></div>${logEmailBox('c')}<div class="note-add"><input id="cNoteText" placeholder="Add a note" aria-label="Add a note"><button class="secondary" id="cAddNote">Add</button></div><h3>Attachments</h3><div id="cAttachList"><p class="empty">Loading files...</p></div><div class="note-add"><input type="file" id="cAttachFile" aria-label="Choose a file to attach"><button class="secondary" id="cAttachAdd">Attach file</button></div><h3>Forms this client has filled in</h3><div id="cFormsList"><p class="empty">Loading forms...</p></div><h3>Ask for a rating</h3><div class="field full"><label for="cRatingTemplate">Rating question</label><select id="cRatingTemplate">${(ratingTemplates || normalizeRatingTemplates(RATING_TEMPLATES_FALLBACK)).map(t => `<option value="${esc(t.label)}" ${t.topic === 'conversation' ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}<option value="__custom">Custom…</option></select></div><div class="actions" style="margin:4px 0 2px"><button type="button" class="secondary" id="cRatingEdit" title="Change the words of these questions, add a new one, or retire one. The whole team works from the same list.">Edit the rating questions</button></div><div class="field full" id="cRatingTopicWrap" hidden><label for="cRatingTopic">What are they rating?</label><input id="cRatingTopic" list="ratingTopicList" value="conversation"><datalist id="ratingTopicList"><option value="conversation"></option><option value="phone call"></option><option value="site visit"></option><option value="installation"></option><option value="monitoring service"></option></datalist></div><p class="draft-meta" id="cRatingPreview"></p><p class="draft-meta">Blue buttons send an email right away. Grey buttons only copy a link and send nothing, so you can paste the link into a text message yourself. Hold your mouse over any button to read exactly what it does.</p><div class="actions">${c.email ? '<button type="button" class="primary" id="cRatingSend" title="Sends the rating email to this client now. The five faces are right inside the email. The client taps one face, the rating page opens with that face already picked, and they can add a comment.">Send the rating email</button> ' : ''}<button type="button" class="secondary" id="cRatingLink" title="Copies this client's rating link to your clipboard. Nothing is sent. Use it when you want to paste the link into your own text message or email instead of sending the rating email.">Copy the client's rating link</button></div>${c.email ? '' : '<p class="draft-meta">No email address on this record, so there is no email button. Copy the link and send it another way.</p>'}<h3>Start-up form</h3><p class="draft-meta">The form a new client fills in before their pilot starts. Their answers land back on this record.</p><div class="actions">${c.email ? '<button type="button" class="primary" id="cStartUpSend" title="Emails this client their start-up form now. The form asks about their property, their cameras today, and what they want the monitoring to do.">Send the start-up form by email</button> ' : ''}<button type="button" class="secondary" id="cStartUpLink" title="Copies this client's start-up form link to your clipboard. Nothing is sent.">Copy the start-up form link</button></div><h3>Alert form</h3><p class="draft-meta">The form where the client tells us who should get alerts. There is no email button for this one, copy the link and send it to them yourself.</p><div class="actions"><button type="button" class="secondary" id="cAlertLink" title="Copies this client's alert form link to your clipboard. Nothing is sent. The client uses it to tell us who gets alerts and when.">Copy the alert form link</button></div>${c.email ? '<h3>Pilot disclaimer</h3><p class="draft-meta">Only for pilot clients. Sends the one-page disclaimer email, exactly as approved, with the PDF attached. It asks you to confirm before it sends.</p><div class="actions"><button type="button" class="primary" id="cDisclaimerSend" title="Sends the pilot disclaimer email to this client, with the one-page disclaimer PDF attached and read tracking on, so the read stamp lands on this record. It asks you to confirm first.">Send the pilot disclaimer by email</button></div>' : ''}
 <div id="cProposalSection"></div><h3>Conversation ratings</h3><div id="cRatingsList"><p class="empty">Loading ratings...</p></div><h3>Service tickets</h3><div id="cTicketsList"><p class="empty">Loading tickets...</p></div><div class="actions"><button type="button" class="secondary" id="tkNewBtn">Open a ticket</button></div><div id="tkNewForm" hidden><div class="field full"><label for="tk-subject">The problem, in plain words</label><input id="tk-subject" placeholder="Main entrance cameras not working, and a few cameras not recording"></div><div class="field full"><label for="tk-covers">What it covers (the phrase the client emails use)</label><input id="tk-covers" placeholder="the main entrance cameras and the cameras that are not recording"></div><div class="field full"><label for="tk-faults">Faults, one per line, exactly as reported</label><textarea id="tk-faults" rows="3"></textarea></div><div class="actions"><button type="button" class="primary" id="tkCreate">Create ticket</button></div><p class="import-note">Creating the ticket prepares Email 1, “Your service ticket is created”, and parks it for Zoltan's OK go. Nothing is sent yet.</p></div><h3>Deals</h3><ul class="list">${related.map(x => `<li class="row" data-deal="${x.id}"><div class="row-main"><div class="row-title">${esc(x.title)}</div><div class="row-sub num">${money(x.value)}</div></div><div class="row-meta">${x.archived ? '<span class="pill">Archived</span>' : stagePill(x.stage)}</div></li>`).join('') || '<li class="empty">No deals yet.</li>'}</ul>`}
     `, isNew ? {} : { contact: c.id });
     wirePhoneFormat($('#drawerBody'));
@@ -2077,6 +2170,8 @@
         drawRatingPreview();
       };
       if (tplSel) { tplSel.onchange = drawRatingPreview; const ti = $('#cRatingTopic'); if (ti) ti.oninput = drawRatingPreview; drawRatingPreview(); fillRatingTemplates(); }
+      const reBtn = $('#cRatingEdit');
+      if (reBtn) reBtn.onclick = () => openRatingTemplateEditor(() => { fillRatingTemplates(); });
       const rtBtn = $('#cRatingLink');
       if (rtBtn) rtBtn.onclick = async () => {
         const q = ratingParams(c, pickOf(), myFirstName());
