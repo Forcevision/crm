@@ -99,6 +99,11 @@
 
   var q = new URLSearchParams(location.search);
   var contactId = q.get('c');
+  // Service-ticket survey links carry tk=<ticket id>: the rating is tied to
+  // the ticket so the pipeline can close (5 -> review ask prepared; 4 or
+  // less -> the follow-up question below and an internal note on the
+  // client's record, both handled by rating-notify).
+  var ticketId = q.get('tk');
   var contactName = q.get('name') || '';
   var company = q.get('client') || '';
   var channel = q.get('ch') || '';
@@ -205,6 +210,7 @@
       user_agent: navigator.userAgent || ''
     };
     if (contactId && /^\d+$/.test(contactId)) body.contact_id = parseInt(contactId, 10);
+    if (ticketId && /^\d+$/.test(ticketId)) body.ticket_id = parseInt(ticketId, 10);
     var done = demo
       ? new Promise(function (res) { setTimeout(function () { res({ id: 0 }); }, 400); })
       : postNotify(body);
@@ -215,6 +221,13 @@
       document.getElementById('thanksFace').textContent = chosenEmoji;
       document.getElementById('thanks').style.display = 'block';
       if (ratingId > 0 || demo) document.getElementById('wordBox').style.display = 'block';
+      // Ticket survey, 4 or less: the comment box asks the pipeline's
+      // follow-up question, word for word. Other ratings keep the plain
+      // "Want to add a word?" label.
+      if (ticketId && chosen >= 1 && chosen <= 4) {
+        var wl = document.querySelector('#wordBox label');
+        if (wl) wl.textContent = 'What could we have done differently?';
+      }
       window.scrollTo(0, 0);
     }).catch(function (e) {
       sending = false;
