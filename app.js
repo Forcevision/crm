@@ -5,7 +5,7 @@
   const DAY = 86400000;
   // Stage reminders: a deal with no update for this many days in its stage emails its owner (weekdays, 8 AM). Keep in step with STAGE_DAYS in supabase/functions/notify.
   const STAGE_DAYS = { 'New lead': 2, 'Contacted': 4, 'Site visit': 3, 'Proposal sent': 3, 'Negotiation': 5 };
-  const APP_VERSION = '20261208f'; // must match app.js?v= in index.html; used by the self-update check
+  const APP_VERSION = '20261208g'; // must match app.js?v= in index.html; used by the self-update check
   let TEAM = ['Zoltan', 'Motasim', 'Maham'];
   let CO = 'ForceVision', companyId = null, myCompanies = [], members = []; // signed in: the company being viewed and its team
   const today = new Date(); today.setHours(0, 0, 0, 0);
