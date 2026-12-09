@@ -5,7 +5,7 @@
   const DAY = 86400000;
   // Stage reminders: a deal with no update for this many days in its stage emails its owner (weekdays, 8 AM). Keep in step with STAGE_DAYS in supabase/functions/notify.
   const STAGE_DAYS = { 'New lead': 2, 'Contacted': 4, 'Site visit': 3, 'Proposal sent': 3, 'Negotiation': 5 };
-  const APP_VERSION = '20261208d'; // must match app.js?v= in index.html; used by the self-update check
+  const APP_VERSION = '20261208e'; // must match app.js?v= in index.html; used by the self-update check
   let TEAM = ['Zoltan', 'Motasim', 'Maham'];
   let CO = 'ForceVision', companyId = null, myCompanies = [], members = []; // signed in: the company being viewed and its team
   const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -944,6 +944,67 @@
   let ratings = [], ratingsLoaded = false;
   const RATING_FACES = { 1: '😡', 2: '🙁', 3: '😐', 4: '😀', 5: '🤩' };
   const RATING_LABELS = { 1: 'Terrible', 2: 'Bad', 3: 'OK', 4: 'Great', 5: 'Amazing' };
+  // ---------- Rating question templates ----------
+  // The question a client is asked is picked from a shared template list,
+  // never typed free-hand (a reused wrong question is how a client who had
+  // no meeting got asked about "your conversation yesterday"). Templates
+  // live in public.rating_templates (rating-templates-migration.sql), one
+  // set per workspace, and are EDITABLE there — wording, order, new
+  // templates — with no code change: this list is only the built-in copy
+  // of the seed, used until the table answers and whenever it is missing
+  // or empty, so the picker works in demo mode and can never break the
+  // contact page. Keep it word-for-word in step with the migration seed
+  // and rating-templates-seed.json (rating-templates-harness.js checks).
+  // A question may carry {name}: at send time it becomes the rated
+  // person's first name (the w link parameter, as today). A question with
+  // no {name} is asked exactly as written — no name, no "yesterday".
+  const RATING_TEMPLATES_FALLBACK = [
+    { label: 'Site visit', topic: 'site visit', question: 'How was your site visit with {name} yesterday?', sort_order: 1 },
+    { label: 'Proposal', topic: 'proposal', question: 'We sent you a proposal yesterday, how would you rate ForceVision so far?', sort_order: 2 },
+    { label: 'Conversation', topic: 'conversation', question: 'How was your conversation with {name} yesterday?', sort_order: 3 },
+    { label: 'ForceVision so far', topic: 'ForceVision so far', question: "How's ForceVision so far for you?", sort_order: 4 },
+    { label: 'Installation', topic: 'installation', question: 'How was your installation with {name} yesterday?', sort_order: 5 }
+  ];
+  let ratingTemplates = null, ratingTemplatesFor = null;
+  const normalizeRatingTemplates = rows => (rows || []).filter(t => t && t.label && t.question).map(t => ({ label: String(t.label), topic: String(t.topic || ''), question: String(t.question), sort_order: +t.sort_order || 0 })).sort((a, b) => a.sort_order - b.sort_order);
+  async function loadRatingTemplates() {
+    if (ratingTemplates && ratingTemplatesFor === companyId) return ratingTemplates;
+    let list = null;
+    if (LIVE && companyId) {
+      try {
+        const { data, error } = await sb.from('rating_templates').select('label,topic,question,sort_order').eq('company_id', companyId).eq('active', true).order('sort_order');
+        if (!error && data && data.length) list = normalizeRatingTemplates(data);
+      } catch { list = null; }
+    }
+    ratingTemplates = list && list.length ? list : normalizeRatingTemplates(RATING_TEMPLATES_FALLBACK);
+    ratingTemplatesFor = companyId;
+    return ratingTemplates;
+  }
+  const resolveTemplateQuestion = (question, firstName) => {
+    const q = String(question || '');
+    if (!q.includes('{name}')) return q;
+    if (firstName) return q.split('{name}').join(firstName);
+    return q.replace(/\s+with\s+\{name\}/g, '').split('{name}').join('').replace(/\s{2,}/g, ' ').trim();
+  };
+  const ratingQuestionFor = (topic, fn) => fn ? `How was your ${topic} with ${fn} yesterday?` : `How was your ${topic}?`;
+  // The one place a rating send is resolved: a picked template supplies
+  // the topic (recorded on the rating, as today) and the exact question
+  // (email subject, email body and page headline, word for word); Custom
+  // (tpl null) keeps today's free-text derivation untouched. withQ marks
+  // that the links must carry the question itself (q parameter) so the
+  // page headline matches the email exactly; w is set only when the
+  // question actually names the rated person.
+  const ratingPickFrom = (tpl, customTopic, fn) => {
+    if (!tpl) { const topic = String(customTopic || '').trim() || 'conversation'; return { topic, question: ratingQuestionFor(topic, fn), withQ: false, withW: !!fn }; }
+    const usesName = tpl.question.includes('{name}') && !!fn;
+    return { topic: tpl.topic || 'conversation', question: resolveTemplateQuestion(tpl.question, fn), withQ: true, withW: usesName };
+  };
+  const ratingParams = (c, pick, fn) => {
+    const q = new URLSearchParams({ c: c.id, name: c.name || '', client: c.company || '', t: pick.topic });
+    if (pick.withW && fn) q.set('w', fn);
+    if (pick.withQ) q.set('q', pick.question);
+    return q;
+  };
   async function loadRatings() {
     if (!LIVE) { ratings = []; ratingsLoaded = true; return; }
     const { data, error } = await sb.from('conversation_ratings').select('*').order('created_at', { ascending: false });
@@ -1770,7 +1831,7 @@
         ${isNew ? '<div class="field full"><label for="c-first">First note (optional)</label><textarea id="c-first" name="first"></textarea></div>' : ''}
       </form>
       <div class="actions"><button class="primary" id="saveContact">${isNew ? 'Create contact' : 'Save changes'}</button></div>
-      ${isNew ? '' : `${assocHtml}${composeBox(c)}<h3>Notes</h3>${noteList(c.log)}<div class="actions"><button type="button" class="secondary" id="cLogEmailBtn">Log email</button></div>${logEmailBox('c')}<div class="note-add"><input id="cNoteText" placeholder="Add a note" aria-label="Add a note"><button class="secondary" id="cAddNote">Add</button></div><h3>Attachments</h3><div id="cAttachList"><p class="empty">Loading files...</p></div><div class="note-add"><input type="file" id="cAttachFile" aria-label="Choose a file to attach"><button class="secondary" id="cAttachAdd">Attach file</button></div><h3>Forms</h3><div id="cFormsList"><p class="empty">Loading forms...</p></div><div class="field full"><label for="cRatingTopic">What are they rating?</label><input id="cRatingTopic" list="ratingTopicList" value="conversation"><datalist id="ratingTopicList"><option value="conversation"></option><option value="phone call"></option><option value="site visit"></option><option value="installation"></option><option value="monitoring service"></option></datalist></div><div class="actions"><button type="button" class="secondary" id="cAlertLink">Copy the client's alert form link</button> <button type="button" class="secondary" id="cStartUpLink">Copy the client's start-up form link</button> <button type="button" class="secondary" id="cRatingLink">Copy the client's rating link</button>${c.email ? ' <button type="button" class="primary" id="cRatingSend">Send the rating link by email</button> <button type="button" class="primary" id="cDisclaimerSend">Send the pilot disclaimer by email</button> <button type="button" class="secondary" id="cStartUpSend">Send the start-up form by email</button>' : ''}</div><h3>Conversation ratings</h3><div id="cRatingsList"><p class="empty">Loading ratings...</p></div><h3>Deals</h3><ul class="list">${related.map(x => `<li class="row" data-deal="${x.id}"><div class="row-main"><div class="row-title">${esc(x.title)}</div><div class="row-sub num">${money(x.value)}</div></div><div class="row-meta">${x.archived ? '<span class="pill">Archived</span>' : stagePill(x.stage)}</div></li>`).join('') || '<li class="empty">No deals yet.</li>'}</ul>`}
+      ${isNew ? '' : `${assocHtml}${composeBox(c)}<h3>Notes</h3>${noteList(c.log)}<div class="actions"><button type="button" class="secondary" id="cLogEmailBtn">Log email</button></div>${logEmailBox('c')}<div class="note-add"><input id="cNoteText" placeholder="Add a note" aria-label="Add a note"><button class="secondary" id="cAddNote">Add</button></div><h3>Attachments</h3><div id="cAttachList"><p class="empty">Loading files...</p></div><div class="note-add"><input type="file" id="cAttachFile" aria-label="Choose a file to attach"><button class="secondary" id="cAttachAdd">Attach file</button></div><h3>Forms</h3><div id="cFormsList"><p class="empty">Loading forms...</p></div><div class="field full"><label for="cRatingTemplate">Rating question</label><select id="cRatingTemplate">${(ratingTemplates || normalizeRatingTemplates(RATING_TEMPLATES_FALLBACK)).map(t => `<option value="${esc(t.label)}" ${t.topic === 'conversation' ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}<option value="__custom">Custom…</option></select></div><div class="field full" id="cRatingTopicWrap" hidden><label for="cRatingTopic">What are they rating?</label><input id="cRatingTopic" list="ratingTopicList" value="conversation"><datalist id="ratingTopicList"><option value="conversation"></option><option value="phone call"></option><option value="site visit"></option><option value="installation"></option><option value="monitoring service"></option></datalist></div><p class="draft-meta" id="cRatingPreview"></p><div class="actions"><button type="button" class="secondary" id="cAlertLink">Copy the client's alert form link</button> <button type="button" class="secondary" id="cStartUpLink">Copy the client's start-up form link</button> <button type="button" class="secondary" id="cRatingLink">Copy the client's rating link</button>${c.email ? ' <button type="button" class="primary" id="cRatingSend">Send the rating link by email</button> <button type="button" class="primary" id="cDisclaimerSend">Send the pilot disclaimer by email</button> <button type="button" class="secondary" id="cStartUpSend">Send the start-up form by email</button>' : ''}</div><h3>Conversation ratings</h3><div id="cRatingsList"><p class="empty">Loading ratings...</p></div><h3>Deals</h3><ul class="list">${related.map(x => `<li class="row" data-deal="${x.id}"><div class="row-main"><div class="row-title">${esc(x.title)}</div><div class="row-sub num">${money(x.value)}</div></div><div class="row-meta">${x.archived ? '<span class="pill">Archived</span>' : stagePill(x.stage)}</div></li>`).join('') || '<li class="empty">No deals yet.</li>'}</ul>`}
     `, isNew ? {} : { contact: c.id });
     wirePhoneFormat($('#drawerBody'));
     attachPlaces($('#c-address'));
@@ -1853,26 +1914,46 @@
       };
       const topicOf = () => { const el = $('#cRatingTopic'); const v = el ? el.value.trim() : ''; return v || 'conversation'; };
       const myFirstName = () => String(me || '').trim().split(/\s+/)[0] || '';
-      const ratingQuestion = topic => { const fn = myFirstName(); return fn ? `How was your ${topic} with ${fn} yesterday?` : `How was your ${topic}?`; };
+      const ratingQuestion = topic => ratingQuestionFor(topic, myFirstName());
+      // The rating question picker: a shared template, or Custom (the
+      // free-text field below it, today's behaviour). The preview line
+      // shows the sender the exact question the client will see — in the
+      // email subject, the email body and on the rating page — before
+      // anything is sent.
+      const tplSel = $('#cRatingTemplate');
+      const pickOf = () => {
+        const v = tplSel ? tplSel.value : '';
+        const tpl = v && v !== '__custom' ? (ratingTemplates || []).find(t => t.label === v) || null : null;
+        return ratingPickFrom(tpl, topicOf(), myFirstName());
+      };
+      const drawRatingPreview = () => { const p = $('#cRatingPreview'); if (p) p.textContent = `The client will be asked: “${pickOf().question}”`; const w = $('#cRatingTopicWrap'); if (w && tplSel) w.hidden = tplSel.value !== '__custom'; };
+      const fillRatingTemplates = async () => {
+        await loadRatingTemplates();
+        if (!tplSel || !document.body.contains(tplSel)) return;
+        const cur = tplSel.value;
+        tplSel.innerHTML = ratingTemplates.map(t => `<option value="${esc(t.label)}">${esc(t.label)}</option>`).join('') + '<option value="__custom">Custom…</option>';
+        tplSel.value = [...tplSel.options].some(o => o.value === cur) ? cur : (ratingTemplates.find(t => t.topic === 'conversation') || ratingTemplates[0] || {}).label || '__custom';
+        drawRatingPreview();
+      };
+      if (tplSel) { tplSel.onchange = drawRatingPreview; const ti = $('#cRatingTopic'); if (ti) ti.oninput = drawRatingPreview; drawRatingPreview(); fillRatingTemplates(); }
       const rtBtn = $('#cRatingLink');
       if (rtBtn) rtBtn.onclick = async () => {
-        const q = new URLSearchParams({ c: c.id, name: c.name || '', client: c.company || '', t: topicOf() });
-        const fn = myFirstName(); if (fn) q.set('w', fn);
+        const q = ratingParams(c, pickOf(), myFirstName());
         const url = `https://forcevision.github.io/crm/rate.html?${q.toString()}`;
         try { await navigator.clipboard.writeText(url); toast('Rating link copied'); }
         catch { window.prompt('Copy the rating link:', url); }
       };
       const rsBtn = $('#cRatingSend');
       if (rsBtn) rsBtn.onclick = async () => {
-        const topic = topicOf();
+        const pick = pickOf();
+        const topic = pick.topic;
         const fn = myFirstName();
-        const question = ratingQuestion(topic);
-        const q = new URLSearchParams({ c: c.id, name: c.name || '', client: c.company || '', t: topic });
-        if (fn) q.set('w', fn);
+        const question = pick.question;
+        const q = ratingParams(c, pick, fn);
         const url = `https://forcevision.github.io/crm/rate.html?${q.toString()}`;
         const greet = firstName(c) ? `Hi ${firstName(c)},` : 'Hello,';
         const text = `${greet}\n\nThank you for your time. We would love to know how we did.\n\n${question} ${url}\n\nIt takes a few seconds. Tap a face, and you are done.\n\n${sigText()}`;
-        const faceUrl = n => { const qq = new URLSearchParams({ c: c.id, name: c.name || '', client: c.company || '', t: topic, r: n }); if (fn) qq.set('w', fn); return `https://forcevision.github.io/crm/rate.html?${qq.toString()}`; };
+        const faceUrl = n => { const qq = ratingParams(c, pick, fn); qq.set('r', n); return `https://forcevision.github.io/crm/rate.html?${qq.toString()}`; };
         const facesHtml = [[1, '😡', 'Terrible'], [2, '🙁', 'Bad'], [3, '😐', 'OK'], [4, '😀', 'Great'], [5, '🤩', 'Amazing']].map(([n, e, l]) => `<td align="center" style="padding:0 7px"><a href="${faceUrl(n)}" style="text-decoration:none"><span style="font-size:44px;line-height:1.25">${e}</span><br><span style="font-size:12.5px;color:#78909C">${l}</span></a></td>`).join('');
         const html = `<div style="margin:0;padding:0;background:#ffffff"><table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr><td align="center"><table role="presentation" cellpadding="0" cellspacing="0" width="600" style="max-width:600px;width:100%"><tr><td align="center" style="padding:18px 10px 0"><img src="https://forcevision.github.io/crm/logo-master-web.png" alt="ForceVision" width="320" style="width:320px;max-width:85%;height:auto;display:block"><div style="color:#E88828;font-family:Arial,Helvetica,sans-serif;font-size:12px;font-weight:700;letter-spacing:2.5px;text-transform:uppercase;padding-top:10px">Constant Vigilance. Asset Protection.</div></td></tr><tr><td style="padding:14px 10px 0"><div style="border-top:4px solid #E88828;font-size:0;line-height:0">&nbsp;</div></td></tr><tr><td style="padding:18px 10px 0"><table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border:1px solid #E3E6E8;border-radius:14px"><tr><td align="center" style="padding:30px 18px 26px;font-family:Arial,Helvetica,sans-serif"><div style="font-size:15px;color:#2D2D2D;text-align:left">${esc(greet)}</div><div style="font-size:27px;font-weight:600;color:#37474F;padding-top:14px">${esc(question)}</div><div style="font-size:15px;color:#6E6E6E;padding-top:6px">We would love to know how we did. Tap a face.</div><table role="presentation" cellpadding="0" cellspacing="0" align="center" style="margin-top:20px"><tr>${facesHtml}</tr></table><div style="font-size:13.5px;color:#6E6E6E;padding-top:16px">Tap a face to rate. You can add a comment on the page that opens.</div></td></tr></table></td></tr></table></td></tr></table><br>${sigHtml()}</div>`;
         const n = await sendEmail(rsBtn, null, c, { to: c.email, cc: '', subject: question, text, html });
