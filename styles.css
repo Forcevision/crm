@@ -270,6 +270,8 @@ button.danger{color:var(--red);border-color:#f6cfc8}
 .cal-chip.fu{background:var(--surface);color:var(--muted);border:1px solid var(--border)}
 .cal-chip.inv{background:var(--amber-soft);color:var(--amber)}
 .cal-chip.late{background:var(--red-soft);color:var(--red);border-color:#f6cfc8}
+.cal-chip[data-act],.cal-chip[data-deal],.cal-chip[data-inv]{cursor:pointer}
+.cal-chip[data-act]:hover,.cal-chip[data-deal]:hover,.cal-chip[data-inv]:hover{text-decoration:underline}
 .cal-more{font-size:11px;color:var(--muted);padding:0 2px}
 .act-icon.inv{color:var(--amber)}
 @media (max-width:640px){
