@@ -5,7 +5,7 @@
   const DAY = 86400000;
   // Stage reminders: a deal with no update for this many days in its stage emails its owner (weekdays, 8 AM). Keep in step with STAGE_DAYS in supabase/functions/notify.
   const STAGE_DAYS = { 'New lead': 2, 'Contacted': 4, 'Site visit': 3, 'Proposal sent': 3, 'Negotiation': 5 };
-  const APP_VERSION = '20261208g'; // must match app.js?v= in index.html; used by the self-update check
+  const APP_VERSION = '20261208h'; // must match app.js?v= in index.html; used by the self-update check
   let TEAM = ['Zoltan', 'Motasim', 'Maham'];
   let CO = 'ForceVision', companyId = null, myCompanies = [], members = []; // signed in: the company being viewed and its team
   const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -1774,7 +1774,7 @@
   let calMonth = null; // first of the month shown in the grid
   let calSel = null; // ymd of the day whose items are listed under the grid
   const calYmd = t => `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
-  const fuRow = x => { const c = contactOf(x); return `<li class="row" data-deal="${x.id}"><span class="act-icon fu" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 7v5l3 2"/><circle cx="12" cy="12" r="8"/></svg></span><div class="row-main"><div class="row-title">${esc(x.nextAction || 'Follow up')}</div><div class="row-sub">Follow-up · ${esc(c.company || x.title)}${x.owner ? ' · ' + esc(x.owner) : ''}</div></div><div class="row-meta">${duePill(x)}</div></li>`; };
+  const fuRow = x => { const c = contactOf(x); const who = c.company || x.title || c.name || ''; return `<li class="row" data-deal="${x.id}"><span class="act-icon fu" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 7v5l3 2"/><circle cx="12" cy="12" r="8"/></svg></span><div class="row-main"><div class="row-title">${esc(x.nextAction || 'Follow up')}</div><div class="row-sub">Follow-up · ${esc(who)}${x.owner ? ' · ' + esc(x.owner) : ''}</div></div><div class="row-meta">${duePill(x)}</div></li>`; };
   const calInvRow = v => { const c = invContact(v); const x = invDeal(v); return `<li class="row" data-inv="${v.id}"><span class="act-icon inv" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 3h12v18l-2-1.6L14 21l-2-1.6L10 21l-2-1.6L6 21z"/><path d="M9 8h6M9 12h6"/></svg></span><div class="row-main"><div class="row-title">Invoice ${esc(v.number)}</div><div class="row-sub">Due date · ${esc(c.company || (x && x.title) || '')}${x && x.owner ? ' · ' + esc(x.owner) : ''}</div></div><div class="row-meta">${invPill(v)}</div></li>`; };
   const calToggle = () => `<span class="cal-viewtoggle"><button class="secondary${calMode === 'month' ? ' on' : ''}" id="calViewMonth">Month</button><button class="secondary${calMode === 'week' ? ' on' : ''}" id="calViewWeek">Week</button></span>`;
   const wireCalToggle = () => { $('#calViewMonth').onclick = () => { calMode = 'month'; render(); }; $('#calViewWeek').onclick = () => { calMode = 'week'; render(); }; };
@@ -1833,14 +1833,23 @@
       fus: follow.filter(x => x.followUp === k),
       invs: invDue.filter(v => v.dueDate === k),
     });
-    const chip = (cls, title, isLate) => `<span class="cal-chip ${cls}${isLate ? ' late' : ''}" title="${esc(title)}">${esc(title)}</span>`;
+    // Chip labels carry the company (deal title, then contact name, as fallbacks) after
+    // the action text, so two same-text items on one day are distinguishable. Clickable
+    // chips carry the same data-act / data-deal / data-inv attributes the day-list rows
+    // use and are wired under the grid below; an activity whose deal no longer resolves
+    // stays a plain chip.
+    const chipWho = (c, x) => c.company || (x && x.title) || c.name || '';
+    const fuChipLabel = x => { const t = x.nextAction || 'Follow up'; const w = chipWho(contactOf(x), x); return w ? `${t} · ${w}` : t; };
+    const actChipLabel = a => { const x = deals.find(z => z.id === a.dealId); if (!x) return a.title; const w = chipWho(contactOf(x), x); return w && !a.title.includes(w) ? `${a.title} · ${w}` : a.title; };
+    const invChipLabel = v => { const w = chipWho(invContact(v), invDeal(v)); return w ? `Invoice ${v.number} · ${w}` : `Invoice ${v.number}`; };
+    const chip = (cls, title, isLate, attr) => `<span class="cal-chip ${cls}${isLate ? ' late' : ''}"${attr || ''} title="${esc(title)}">${esc(title)}</span>`;
     const grid = cells.map(t => {
       const k = calYmd(t);
       const di = dayItems(k);
       const all = [
-        ...di.list.map(a => chip(a.kind === 'task' ? 'act task' : 'act meet', a.title, actLate(a))),
-        ...di.fus.map(x => chip('fu', x.nextAction || 'Follow up', daysFrom(x.followUp) < 0)),
-        ...di.invs.map(v => chip('inv', `Invoice ${v.number}`, invOverdue(v))),
+        ...di.list.map(a => chip(a.kind === 'task' ? 'act task' : 'act meet', actChipLabel(a), actLate(a), deals.some(z => z.id === a.dealId) ? ` data-act="${a.id}"` : '')),
+        ...di.fus.map(x => chip('fu', fuChipLabel(x), daysFrom(x.followUp) < 0, ` data-deal="${x.id}"`)),
+        ...di.invs.map(v => chip('inv', invChipLabel(v), invOverdue(v), ` data-inv="${v.id}"`)),
       ];
       return `<div class="cal-cell${t.getMonth() !== m ? ' other' : ''}${k === todayK ? ' today' : ''}${k === calSel ? ' sel' : ''}" data-day="${k}" role="button" tabindex="0" aria-label="${t.toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}"><span class="cal-dnum">${t.getDate()}</span>${all.slice(0, 3).join('')}${all.length > 3 ? `<span class="cal-more">+${all.length - 3} more</span>` : ''}</div>`;
     }).join('');
@@ -1859,6 +1868,16 @@
     document.querySelectorAll('#view .cal-cell').forEach(c => {
       c.onclick = () => { calSel = c.dataset.day; render(); };
       c.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); calSel = c.dataset.day; render(); } };
+    });
+    // Chip clicks open the item itself, through the same functions the global click
+    // delegation calls for rows (openActivity / openInvoice / openDeal). The handler
+    // sits on the chip and stops propagation, so a chip click never also fires the
+    // cell's select-the-day handler; a plain cell click still only selects the day.
+    document.querySelectorAll('#view .cal-chip').forEach(ch => {
+      const go = ch.dataset.act ? () => { const a = acts.find(z => z.id === +ch.dataset.act); if (a) openActivity(a.dealId, a.kind, a.id); }
+        : ch.dataset.inv ? () => openInvoice(+ch.dataset.inv)
+        : ch.dataset.deal ? () => openDeal(+ch.dataset.deal) : null;
+      if (go) ch.onclick = e => { e.stopPropagation(); go(); };
     });
   }
 
