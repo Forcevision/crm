@@ -90,7 +90,11 @@
   var channel = q.get('ch') || '';
   var topic = (q.get('t') || 'conversation').replace(/[<>"']/g, '').slice(0, 60).trim() || 'conversation';
   var withName = (q.get('w') || '').replace(/[<>"']/g, '').slice(0, 40).trim();
-  document.getElementById('headline').textContent = withName ? 'How was your ' + topic + ' with ' + withName + ' yesterday?' : 'Rate your ' + topic;
+  // A picked rating template sends its exact question as q: the headline is
+  // that question, word for word, so the page matches the email. Without q,
+  // the headline is derived from t/w exactly as before (old links unchanged).
+  var fullQuestion = (q.get('q') || '').replace(/[<>"]/g, '').slice(0, 140).trim();
+  document.getElementById('headline').textContent = fullQuestion || (withName ? 'How was your ' + topic + ' with ' + withName + ' yesterday?' : 'Rate your ' + topic);
   if (company) document.getElementById('subline').textContent = 'How did we do? Tap a face.';
 
   var chosen = 0, chosenLabel = '', chosenEmoji = '';
@@ -121,6 +125,7 @@
       company: company,
       channel: channel,
       topic: topic,
+      rated_name: withName,
       rating: chosen,
       rating_label: chosenLabel,
       comment: document.getElementById('comment').value.trim(),
