@@ -5,7 +5,7 @@
   const DAY = 86400000;
   // Stage reminders: a deal with no update for this many days in its stage emails its owner (weekdays, 8 AM). Keep in step with STAGE_DAYS in supabase/functions/notify.
   const STAGE_DAYS = { 'New lead': 2, 'Contacted': 4, 'Site visit': 3, 'Proposal sent': 3, 'Negotiation': 5 };
-  const APP_VERSION = '20261208h'; // must match app.js?v= in index.html; used by the self-update check
+  const APP_VERSION = '20261209a'; // must match app.js?v= in index.html; used by the self-update check
   let TEAM = ['Zoltan', 'Motasim', 'Maham'];
   let CO = 'ForceVision', companyId = null, myCompanies = [], members = []; // signed in: the company being viewed and its team
   const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -59,6 +59,13 @@
     { id: 1, dealId: 17, contactId: 7, number: 'FV-0001', issueDate: d(-6), dueDate: d(24), status: 'Sent', items: [{ desc: 'Shop floor safety cameras', qty: 1, price: 14500 }], taxRate: 13, notes: '', sentAt: at(-6, 10), paidAt: null, createdAt: at(-6, 9), createdBy: 'Zoltan' },
   ];
   deals.find(x => x.id === 17).notes.push({ at: at(-6, 9), text: 'Invoice FV-0001 created, $16,385.00' }, { at: at(-6, 10), text: 'Invoice FV-0001 emailed to sophie@elmwoodfab.example' });
+  // Service tickets (Dec 9, 2026): the five-stage pipeline on the client's
+  // record. Every customer email is prepared by the system and parked in
+  // ticketEmails as 'pending' — it sends only when Zoltan taps "OK go".
+  const TICKET_STAGES = ['Ticket Created', 'Scheduled', 'Completed', 'Survey', 'Review Asked'];
+  const TICKET_KIND_LABEL = { created: 'Email 1 · Ticket created', scheduled: 'Email 2 · Visit scheduled', completed: 'Email 3 · Ticket completed', survey: 'Email 4 · Service survey', review: 'Email 5 · Thank you + Google review' };
+  const REVIEWER_EMAIL = 'zoltan@forcevision.ca'; // the only sign-in that can release a ticket email (the notify function enforces it too)
+  let tickets = [], ticketEmails = [];
 
   // ---------- Helpers ----------
   const $ = s => document.querySelector(s);
@@ -136,12 +143,23 @@
     const newActs = a.data.map(actFromDb);
     const [iv, st] = await Promise.all([sb.from('invoices').select('*').eq('company_id', companyId).order('id'), sb.from('invoice_settings').select('*').eq('company_id', companyId).maybeSingle()]);
     if (iv.error || st.error) throw (iv.error || st.error);
+    // Service tickets ride along, but tolerantly: if the tickets migration
+    // has not run yet the two queries error and the app simply shows none.
+    const tk = await sb.from('service_tickets').select('*').eq('company_id', companyId).order('id');
+    const te = tk.error ? { data: null, error: null } : await sb.from('ticket_emails').select('*').eq('company_id', companyId).order('id');
     // Assign only once every query has succeeded, so a failed load never leaves
     // half-new, half-old data on screen.
     contacts = newContacts; deals = newDeals; acts = newActs;
     invoices = iv.data.map(invFromDb);
     invSettings = st.data ? settingsFromDb(st.data) : { ...INV_DEFAULTS };
+    tickets = tk.error ? [] : (tk.data || []).map(ticketFromDb);
+    ticketEmails = te.error || !te.data ? [] : te.data.map(ticketEmailFromDb);
   }
+  const ticketFromDb = r => ({ id: r.id, contactId: r.contact_id, subject: r.subject || '', covers: r.covers || '', details: r.details || '', stage: r.stage, technician: r.technician || '', visitDay: r.visit_day || '', activityId: r.activity_id || null, completedAt: r.completed_at || '', surveyDueAt: r.survey_due_at || '', surveyPreparedAt: r.survey_prepared_at || '', ratingId: r.rating_id || null, surveyRating: r.survey_rating ?? null, createdAt: r.created_at || '', updatedAt: r.updated_at || '' });
+  const ticketToDb = t => ({ contact_id: t.contactId || null, subject: t.subject, covers: t.covers, details: t.details, stage: t.stage, technician: t.technician || '', visit_day: t.visitDay || null, activity_id: t.activityId || null, completed_at: t.completedAt || null, survey_due_at: t.surveyDueAt || null, survey_prepared_at: t.surveyPreparedAt || null, rating_id: t.ratingId || null, survey_rating: t.surveyRating ?? null, ...(companyId ? { company_id: companyId } : {}) });
+  const ticketEmailFromDb = r => ({ id: r.id, ticketId: r.ticket_id, kind: r.kind, toEmail: r.to_email || '', subject: r.subject || '', bodyText: r.body_text || '', bodyHtml: r.body_html || '', status: r.status, preparedAt: r.prepared_at || '', releasedBy: r.released_by || '', sentAt: r.sent_at || '' });
+  function saveTicket(t) { if (!LIVE) { t.updatedAt = stamp(); return Promise.resolve(); } t.updatedAt = new Date().toISOString(); return sb.from('service_tickets').update(ticketToDb(t)).eq('id', t.id).then(({ error }) => error && failed(error)); }
+  async function refreshTicketEmails() { if (!LIVE) return; const { data, error } = await sb.from('ticket_emails').select('*').eq('company_id', companyId).order('id'); if (!error && data) ticketEmails = data.map(ticketEmailFromDb); }
   let dataReady = false; // true once a full live load has succeeded for the current company
   async function loadAll() {
     // While the session is still restoring, data queries run without the user's
@@ -599,6 +617,7 @@
       </div>
       ${agenda.length ? `<div class="panel today-acts"><div class="panel-head"><h2>Tasks and meetings</h2><span class="count">${agenda.length}</span></div><ul class="list">${agenda.map(a => actRow(a, true)).join('')}</ul></div>` : ''}
       ${nudges.length ? `<div class="panel today-acts stage-nudges"><div class="panel-head"><h2>Stage reminders</h2><span class="count">${nudges.length}</span></div><ul class="list">${nudges.map(([x, a]) => { const c = contactOf(x); return `<li class="row" data-deal="${x.id}"><div class="row-main"><div class="row-title">${esc(c.company || x.title)}</div><div class="row-sub">${esc(x.title)} · no update in ${a.idle} day${a.idle === 1 ? '' : 's'}${who === 'all' && x.owner ? ` · ${esc(x.owner)}` : ''}</div></div><div class="row-meta">${stagePill(x.stage)}</div></li>`; }).join('')}</ul></div>` : ''}
+      ${(() => { const pend = ticketEmails.filter(e => e.status === 'pending'); if (!pend.length) return ''; const mine = String(myEmail || '').toLowerCase() === REVIEWER_EMAIL; return `<div class="panel today-acts ticket-review"><div class="panel-head"><h2>Ticket emails waiting for OK go</h2><span class="count">${pend.length}</span></div><ul class="list">${pend.map(e => { const t = tickets.find(k => k.id === e.ticketId) || {}; const c = contacts.find(k => k.id === t.contactId) || {}; return `<li class="row" data-ticket="${e.ticketId}"><div class="row-main"><div class="row-title">${esc(TICKET_KIND_LABEL[e.kind] || e.kind)} · ${esc(c.company || '')}</div><div class="row-sub">${esc(e.subject)} · to ${esc(e.toEmail)}</div></div><div class="row-meta">${mine ? `<button class="primary" data-okgo="${e.id}">OK go</button>` : '<span class="pill">Waiting for Zoltan</span>'}</div></li>`; }).join('')}</ul></div>`; })()}
       <div class="grid-2">
         <div class="panel"><div class="panel-head"><h2>Who needs attention</h2><span class="count">${overdue.length + due.length + upcoming.length} tasks</span></div>
           <ul class="list">${tasks || '<li class="empty">No follow-ups. You are caught up.</li>'}</ul></div>
@@ -1916,7 +1935,7 @@
         ${isNew ? '<div class="field full"><label for="c-first">First note (optional)</label><textarea id="c-first" name="first"></textarea></div>' : ''}
       </form>
       <div class="actions"><button class="primary" id="saveContact">${isNew ? 'Create contact' : 'Save changes'}</button></div>
-      ${isNew ? '' : `${assocHtml}${composeBox(c)}<h3>Notes</h3>${noteList(c.log)}<div class="actions"><button type="button" class="secondary" id="cLogEmailBtn">Log email</button></div>${logEmailBox('c')}<div class="note-add"><input id="cNoteText" placeholder="Add a note" aria-label="Add a note"><button class="secondary" id="cAddNote">Add</button></div><h3>Attachments</h3><div id="cAttachList"><p class="empty">Loading files...</p></div><div class="note-add"><input type="file" id="cAttachFile" aria-label="Choose a file to attach"><button class="secondary" id="cAttachAdd">Attach file</button></div><h3>Forms</h3><div id="cFormsList"><p class="empty">Loading forms...</p></div><div class="field full"><label for="cRatingTemplate">Rating question</label><select id="cRatingTemplate">${(ratingTemplates || normalizeRatingTemplates(RATING_TEMPLATES_FALLBACK)).map(t => `<option value="${esc(t.label)}" ${t.topic === 'conversation' ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}<option value="__custom">Custom…</option></select></div><div class="field full" id="cRatingTopicWrap" hidden><label for="cRatingTopic">What are they rating?</label><input id="cRatingTopic" list="ratingTopicList" value="conversation"><datalist id="ratingTopicList"><option value="conversation"></option><option value="phone call"></option><option value="site visit"></option><option value="installation"></option><option value="monitoring service"></option></datalist></div><p class="draft-meta" id="cRatingPreview"></p><div class="actions"><button type="button" class="secondary" id="cAlertLink">Copy the client's alert form link</button> <button type="button" class="secondary" id="cStartUpLink">Copy the client's start-up form link</button> <button type="button" class="secondary" id="cRatingLink">Copy the client's rating link</button>${c.email ? ' <button type="button" class="primary" id="cRatingSend">Send the rating link by email</button> <button type="button" class="primary" id="cDisclaimerSend">Send the pilot disclaimer by email</button> <button type="button" class="secondary" id="cStartUpSend">Send the start-up form by email</button>' : ''}</div><h3>Conversation ratings</h3><div id="cRatingsList"><p class="empty">Loading ratings...</p></div><h3>Deals</h3><ul class="list">${related.map(x => `<li class="row" data-deal="${x.id}"><div class="row-main"><div class="row-title">${esc(x.title)}</div><div class="row-sub num">${money(x.value)}</div></div><div class="row-meta">${x.archived ? '<span class="pill">Archived</span>' : stagePill(x.stage)}</div></li>`).join('') || '<li class="empty">No deals yet.</li>'}</ul>`}
+      ${isNew ? '' : `${assocHtml}${composeBox(c)}<h3>Notes</h3>${noteList(c.log)}<div class="actions"><button type="button" class="secondary" id="cLogEmailBtn">Log email</button></div>${logEmailBox('c')}<div class="note-add"><input id="cNoteText" placeholder="Add a note" aria-label="Add a note"><button class="secondary" id="cAddNote">Add</button></div><h3>Attachments</h3><div id="cAttachList"><p class="empty">Loading files...</p></div><div class="note-add"><input type="file" id="cAttachFile" aria-label="Choose a file to attach"><button class="secondary" id="cAttachAdd">Attach file</button></div><h3>Forms</h3><div id="cFormsList"><p class="empty">Loading forms...</p></div><div class="field full"><label for="cRatingTemplate">Rating question</label><select id="cRatingTemplate">${(ratingTemplates || normalizeRatingTemplates(RATING_TEMPLATES_FALLBACK)).map(t => `<option value="${esc(t.label)}" ${t.topic === 'conversation' ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}<option value="__custom">Custom…</option></select></div><div class="field full" id="cRatingTopicWrap" hidden><label for="cRatingTopic">What are they rating?</label><input id="cRatingTopic" list="ratingTopicList" value="conversation"><datalist id="ratingTopicList"><option value="conversation"></option><option value="phone call"></option><option value="site visit"></option><option value="installation"></option><option value="monitoring service"></option></datalist></div><p class="draft-meta" id="cRatingPreview"></p><div class="actions"><button type="button" class="secondary" id="cAlertLink">Copy the client's alert form link</button> <button type="button" class="secondary" id="cStartUpLink">Copy the client's start-up form link</button> <button type="button" class="secondary" id="cRatingLink">Copy the client's rating link</button>${c.email ? ' <button type="button" class="primary" id="cRatingSend">Send the rating link by email</button> <button type="button" class="primary" id="cDisclaimerSend">Send the pilot disclaimer by email</button> <button type="button" class="secondary" id="cStartUpSend">Send the start-up form by email</button>' : ''}</div><h3>Conversation ratings</h3><div id="cRatingsList"><p class="empty">Loading ratings...</p></div><h3>Service tickets</h3><div id="cTicketsList"><p class="empty">Loading tickets...</p></div><div class="actions"><button type="button" class="secondary" id="tkNewBtn">Open a ticket</button></div><div id="tkNewForm" hidden><div class="field full"><label for="tk-subject">The problem, in plain words</label><input id="tk-subject" placeholder="Main entrance cameras not working, and a few cameras not recording"></div><div class="field full"><label for="tk-covers">What it covers (the phrase the client emails use)</label><input id="tk-covers" placeholder="the main entrance cameras and the cameras that are not recording"></div><div class="field full"><label for="tk-faults">Faults, one per line, exactly as reported</label><textarea id="tk-faults" rows="3"></textarea></div><div class="actions"><button type="button" class="primary" id="tkCreate">Create ticket</button></div><p class="import-note">Creating the ticket prepares Email 1, “Your service ticket is created”, and parks it for Zoltan's OK go. Nothing is sent yet.</p></div><h3>Deals</h3><ul class="list">${related.map(x => `<li class="row" data-deal="${x.id}"><div class="row-main"><div class="row-title">${esc(x.title)}</div><div class="row-sub num">${money(x.value)}</div></div><div class="row-meta">${x.archived ? '<span class="pill">Archived</span>' : stagePill(x.stage)}</div></li>`).join('') || '<li class="empty">No deals yet.</li>'}</ul>`}
     `, isNew ? {} : { contact: c.id });
     wirePhoneFormat($('#drawerBody'));
     attachPlaces($('#c-address'));
@@ -2090,7 +2109,128 @@
       };
       fillContactForms(c);
       fillContactRatings(c);
+      wireTickets(c);
     }
+  }
+
+  // ---------- Service tickets ----------
+  // The pipeline on the client's record (Service-Ticket-Process.md, Dec 9,
+  // 2026). Stage moves happen here; each move asks the notify function to
+  // PREPARE that stage's email, which parks in ticketEmails as 'pending'.
+  // Nothing sends from this screen except Zoltan's "OK go" (release), and
+  // the function refuses a release from any other sign-in.
+  const isReviewer = () => String(myEmail || '').toLowerCase() === REVIEWER_EMAIL;
+  async function prepareTicketEmail(t, kind) {
+    if (!LIVE) { toast('Demo: ticket emails are prepared only in the live CRM.'); return false; }
+    try { const r = await callFn({ action: 'ticket-prepare', ticket_id: t.id, kind }); await refreshTicketEmails(); return !!(r && (r.prepared || r.email)); }
+    catch (e) { toast('The email could not be prepared: ' + e.message); return false; }
+  }
+  async function releaseTicketEmail(emailId, btn) {
+    const row = ticketEmails.find(e => e.id === emailId); if (!row) return;
+    if (btn) btn.disabled = true;
+    try {
+      const r = await callFn({ action: 'ticket-release', ticket_email_id: emailId });
+      if (r && r.sent) { row.status = 'sent'; row.sentAt = new Date().toISOString(); toast(`Sent to ${row.toEmail}`); loadAll().then(render).catch(() => {}); if (document.getElementById('tkBody')) openTicket(row.ticketId); }
+      else { toast('Nothing was sent.'); if (btn) btn.disabled = false; }
+    } catch (e) { toast(e.message); if (btn) btn.disabled = false; }
+  }
+  function wireTickets(c) {
+    const el = $('#cTicketsList'); if (!el) return;
+    const mine = tickets.filter(t => t.contactId === c.id);
+    el.innerHTML = `<ul class="list">${mine.map(t => `<li class="row" data-ticket="${t.id}"><div class="row-main"><div class="row-title">${esc(t.subject)}</div><div class="row-sub">Ticket #${t.id} · ${esc(fmtWhen(t.createdAt))}${t.surveyRating ? ` · rated ${t.surveyRating}/5` : ''}</div></div><div class="row-meta"><span class="pill">${esc(t.stage)}</span></div></li>`).join('') || '<li class="empty">No service tickets yet.</li>'}</ul>`;
+    $('#tkNewBtn').onclick = () => { $('#tkNewForm').hidden = false; $('#tk-subject').focus(); };
+    $('#tkCreate').onclick = async e => {
+      const subject = $('#tk-subject').value.trim();
+      if (!subject) { $('#tk-subject').focus(); return toast('Write the problem in plain words first'); }
+      const covers = $('#tk-covers').value.trim();
+      const faults = $('#tk-faults').value.split('\n').map(s => s.trim()).filter(Boolean);
+      const details = faults.map((f, i) => `${i + 1}. ${f.replace(/^\d+[.)]\s*/, '')}`).join('\n');
+      const t = { contactId: c.id, subject, covers, details, stage: 'Ticket Created', technician: '', visitDay: '', activityId: null, completedAt: '', surveyDueAt: '', surveyPreparedAt: '', ratingId: null, surveyRating: null, createdAt: stamp() };
+      e.target.disabled = true;
+      if (LIVE) { try { [t.id] = await insertRows('service_tickets', [ticketToDb(t)]); } catch (err) { e.target.disabled = false; return failed(err); } }
+      else t.id = ++uid;
+      tickets.push(t);
+      note(c, `Service ticket #${t.id} created: ${subject}`, null, 'log'); saveContact(c);
+      const ok = await prepareTicketEmail(t, 'created');
+      toast(ok ? 'Ticket created. Email 1 is prepared and waiting for Zoltan’s OK go.' : 'Ticket created.');
+      openTicket(t.id);
+    };
+  }
+  function openTicket(id) {
+    const t = tickets.find(k => k.id === id); if (!t) return;
+    const c = contacts.find(k => k.id === t.contactId) || {};
+    const idx = TICKET_STAGES.indexOf(t.stage);
+    const emails = ticketEmails.filter(e => e.ticketId === t.id).sort((a, b) => a.id - b.id);
+    const emailBlock = e => `<div class="panel" style="margin-top:12px"><div class="panel-head"><h2>${esc(TICKET_KIND_LABEL[e.kind] || e.kind)}</h2>${e.status === 'sent' ? `<span class="pill">Sent ${esc(fmtWhen(e.sentAt))}</span>` : '<span class="pill">Waiting for OK go</span>'}</div>
+      <p class="draft-meta">To: ${esc(e.toEmail)} · Subject: ${esc(e.subject)}${e.status === 'pending' ? ` · prepared ${esc(fmtWhen(e.preparedAt))}` : ''}</p>
+      <div style="white-space:pre-wrap;font-family:'Times New Roman',Times,serif;font-size:15px;line-height:1.45;border:1px solid #E3E6E8;border-radius:10px;padding:14px">${esc(e.bodyText)}</div>
+      ${e.status === 'pending' ? `<div class="actions">${isReviewer() ? `<button type="button" class="primary" data-okgo="${e.id}">OK go</button>` : '<span class="import-note">Only Zoltan can release this email.</span>'}</div>` : ''}</div>`;
+    const stageAction = t.stage === 'Ticket Created' ? `
+      <h3>Schedule the visit</h3>
+      <div class="fields">
+        <div class="field"><label for="tk-tech">Technician</label><input id="tk-tech" list="tkTeamList" value="${esc(t.technician)}" placeholder="Who is going"><datalist id="tkTeamList">${TEAM.map(n => `<option value="${esc(n)}">`).join('')}</datalist></div>
+        <div class="field"><label for="tk-day">Day of the visit</label><input id="tk-day" type="date" value="${esc(t.visitDay || d(1))}"></div>
+      </div>
+      <div class="actions"><button type="button" class="primary" id="tkSchedule">Schedule visit</button></div>
+      <p class="import-note">Scheduling puts the visit on the calendar for that day and prepares Email 2, which names the day only, never a time. It parks for Zoltan's OK go.</p>`
+      : t.stage === 'Scheduled' ? `
+      <h3>Visit</h3><p>${esc(t.technician || 'Technician to be assigned')} · ${esc(t.visitDay ? fmtDate(t.visitDay) : '')}</p>
+      <div class="actions"><button type="button" class="primary" id="tkComplete">Mark completed</button></div>
+      <p class="import-note">Marking completed stamps today's date, prepares Email 3, and starts the 2-day count to the survey email.</p>`
+      : t.stage === 'Completed' ? `<h3>Survey</h3><p>Completed ${esc(fmtWhen(t.completedAt))}. Email 4 (the survey) is prepared on ${esc(t.surveyDueAt ? fmtWhen(t.surveyDueAt) : '')} and parks here for Zoltan's OK go.</p>`
+      : t.stage === 'Survey' ? `<h3>Survey</h3><p>${t.surveyRating ? `Rated ${t.surveyRating} out of 5.` : 'The survey email is waiting for OK go below, or has gone out and the rating has not come back yet.'}</p>`
+      : `<h3>Review Asked</h3><p>The client rated the service 5 out of 5. Email 5 (thank you + Google review) is ${emails.some(e => e.kind === 'review' && e.status === 'sent') ? 'sent' : 'prepared below, waiting for OK go'}.</p>`;
+    openDrawer(`Ticket #${t.id} · ${c.company || ''}`, `
+    <div id="tkBody">
+      <p class="draft-meta">${esc(c.company || '')}${c.name ? ' · ' + esc(c.name) : ''} · opened ${esc(fmtWhen(t.createdAt))}</p>
+      <div class="stage-bar">${TICKET_STAGES.map((s, i) => `<button disabled class="${s === t.stage ? 'current' : i < idx ? 'done' : ''}">${s}</button>`).join('')}</div>
+      <h3>The problem</h3>
+      <p><b>${esc(t.subject)}</b></p>
+      <p style="white-space:pre-wrap">${esc(t.details)}</p>
+      <div class="note-add"><input id="tkFaultText" placeholder="Add another fault to this ticket" aria-label="Add another fault"><button class="secondary" id="tkAddFault">Add</button></div>
+      ${stageAction}
+      ${emails.map(emailBlock).join('')}
+      <div class="actions"><button type="button" class="secondary" id="tkBack">Back to ${esc(c.name || 'the client')}</button></div>
+    </div>`, c.id ? { contact: c.id } : {});
+    $('#tkBack').onclick = () => c.id ? openContact(c.id) : closeDrawer();
+    const addFault = async () => {
+      const inp = $('#tkFaultText'); const text = inp.value.trim(); if (!text) return;
+      const n = (String(t.details).match(/^\d+\./gm) || []).length + 1;
+      t.details = (t.details ? t.details + '\n' : '') + `${n}. ${text}`;
+      await saveTicket(t);
+      if (c.id) { note(c, `Fault added to ticket #${t.id}: ${text}`, null, 'log'); saveContact(c); }
+      toast('Fault added to the ticket'); openTicket(t.id);
+    };
+    $('#tkAddFault').onclick = addFault;
+    $('#tkFaultText').onkeydown = e => { if (e.key === 'Enter') addFault(); };
+    const schBtn = $('#tkSchedule');
+    if (schBtn) schBtn.onclick = async e => {
+      const tech = $('#tk-tech').value.trim(), day = $('#tk-day').value;
+      if (!tech) { $('#tk-tech').focus(); return toast('Assign the technician first'); }
+      if (!day) { $('#tk-day').focus(); return toast('Pick the day of the visit'); }
+      e.target.disabled = true;
+      const start = new Date(`${day}T09:00`);
+      const a = { id: null, dealId: null, kind: 'meeting', title: `Service visit: ${c.company || ''}`, startsAt: start.toISOString(), endsAt: new Date(start.getTime() + 3600000).toISOString(), location: fullAddress(c) || '', details: `Service ticket #${t.id}: ${t.subject}\nTechnician: ${tech}`, assignees: TEAM.includes(tech) ? [tech] : [], inviteCustomer: false, customerEmail: '', remind: null, logged: false, done: false, status: 'scheduled', createdBy: me || '', createdAt: stamp() };
+      if (LIVE) { try { [a.id] = await insertRows('activities', [{ ...actToDb(a), created_by: me || '' }]); } catch (err) { e.target.disabled = false; return failed(err); } }
+      else a.id = ++uid;
+      acts.push(a);
+      t.technician = tech; t.visitDay = day; t.activityId = a.id; t.stage = 'Scheduled';
+      await saveTicket(t);
+      if (c.id) { note(c, `Ticket #${t.id} scheduled: ${tech} on ${day}`, null, 'log'); saveContact(c); }
+      const ok = await prepareTicketEmail(t, 'scheduled');
+      toast(ok ? 'Visit scheduled. Email 2 is prepared and waiting for Zoltan’s OK go.' : 'Visit scheduled.');
+      render(); openTicket(t.id);
+    };
+    const cmpBtn = $('#tkComplete');
+    if (cmpBtn) cmpBtn.onclick = async e => {
+      e.target.disabled = true;
+      t.stage = 'Completed'; t.completedAt = new Date().toISOString(); t.surveyDueAt = new Date(Date.now() + 2 * DAY).toISOString();
+      await saveTicket(t);
+      if (c.id) { note(c, `Ticket #${t.id} completed`, null, 'log'); saveContact(c); }
+      const ok = await prepareTicketEmail(t, 'completed');
+      toast(ok ? 'Ticket completed. Email 3 is prepared and waiting for Zoltan’s OK go.' : 'Ticket completed.');
+      render(); openTicket(t.id);
+    };
   }
 
   // ---------- Contact attachments ----------
@@ -2459,6 +2599,10 @@
     if (iv) return openInvoice(+iv.dataset.inv);
     const done = e.target.closest('[data-done]');
     if (done) { e.stopPropagation(); return completeFollowUp(deals.find(x => x.id === +done.dataset.done)); }
+    const okgo = e.target.closest('[data-okgo]');
+    if (okgo) { e.stopPropagation(); return releaseTicketEmail(+okgo.dataset.okgo, okgo); }
+    const tkRow = e.target.closest('[data-ticket]');
+    if (tkRow) return openTicket(+tkRow.dataset.ticket);
     const deal = e.target.closest('[data-deal]');
     if (deal && !e.target.closest('.drawer-panel') || deal && e.target.closest('.list')) return openDeal(+deal.dataset.deal);
     const contact = e.target.closest('[data-contact]');
