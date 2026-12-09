@@ -5,7 +5,7 @@
   const DAY = 86400000;
   // Stage reminders: a deal with no update for this many days in its stage emails its owner (weekdays, 8 AM). Keep in step with STAGE_DAYS in supabase/functions/notify.
   const STAGE_DAYS = { 'New lead': 2, 'Contacted': 4, 'Site visit': 3, 'Proposal sent': 3, 'Negotiation': 5 };
-  const APP_VERSION = '20261209e'; // must match app.js?v= in index.html; used by the self-update check
+  const APP_VERSION = '20261209f'; // must match app.js?v= in index.html; used by the self-update check
   let TEAM = ['Zoltan', 'Motasim', 'Maham'];
   let CO = 'ForceVision', companyId = null, myCompanies = [], members = []; // signed in: the company being viewed and its team
   const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -1713,23 +1713,50 @@
   // sent and nothing is logged. While a review is open, further send
   // presses are ignored, so nothing can stack up or send twice.
   let reviewOpen = false;
+  // The From picker (Zoltan, Dec 9, 2026): in the review window the sender
+  // can pick which mailbox the email leaves from, Outlook-style, and can
+  // add people to To and Cc and fix the subject. The server enforces who
+  // may send as whom (yourself or support@ for anyone; another person
+  // only for Zoltan) and refuses a mailbox whose key is not stored.
+  const FROM_CHOICES = [
+    { name: 'Ethan Blake', email: 'ethan.blake@forcevision.ca' },
+    { name: 'Support', email: 'support@forcevision.ca' },
+    { name: 'Asad Kamal', email: 'asad.kamal@forcevision.ca' },
+    { name: 'Zoltan Vitai', email: 'zoltan@forcevision.ca' }
+  ];
   function reviewEmail(m, c) {
     if (reviewOpen) return Promise.resolve(false);
     reviewOpen = true;
     return new Promise(resolve => {
       const wrap = document.createElement('div');
       wrap.setAttribute('style', 'position:fixed;inset:0;z-index:1000;background:rgba(15,28,43,.45);display:flex;align-items:center;justify-content:center;padding:16px');
+      const editable = (m.action || 'email') === 'email';
       const toLine = c && c.name ? `${esc(c.name)} &lt;${esc(m.to)}&gt;` : esc(m.to);
       const fromLine = LIVE ? esc(m.fromLabel || myEmail || 'your ForceVision mailbox') : 'Demo only: nothing is really sent';
       const ccLine = m.cc && String(m.cc).trim() ? `<p style="margin:0 0 6px;font-size:14px"><b>Cc:</b> ${esc(m.cc)}</p>` : '';
       const atts = (m.attachments || []).filter(a => a && a.filename);
       const attLine = atts.length ? `<p style="margin:0 0 6px;font-size:14px"><b>Attached:</b> ${atts.map(a => esc(a.filename)).join(', ')}</p>` : '';
       const body = m.displayHtml ? m.displayHtml : (m.html ? m.html : bodyHtml(m.displayText || m.text || ''));
-      wrap.innerHTML = `<div style="background:#fff;border-radius:12px;max-width:640px;width:100%;max-height:88vh;overflow:auto;padding:18px;box-shadow:0 12px 40px rgba(0,0,0,.25)"><p style="margin:0 0 12px;font-size:15px;font-weight:600;line-height:1.45">Review before it goes. Nothing is sent until you press Send it.</p><p style="margin:0 0 6px;font-size:14px"><b>To:</b> ${toLine}</p><p style="margin:0 0 6px;font-size:14px"><b>From:</b> ${fromLine}</p><p style="margin:0 0 6px;font-size:14px"><b>Subject:</b> ${esc(m.subject || '')}</p>${ccLine}${attLine}<div style="border:1px solid #dfe3e6;border-radius:8px;padding:12px;margin:10px 0 14px;overflow:auto">${body}</div><div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="secondary" data-rv="back">Back</button><button type="button" class="primary" data-rv="send">Send it</button></div></div>`;
+      const myOpt = { name: me || 'You', email: myEmail || '' };
+      const choices = [myOpt, ...FROM_CHOICES.filter(f => f.email.toLowerCase() !== (myEmail || '').toLowerCase())];
+      const fromField = editable ? `<p style="margin:0 0 6px;font-size:14px"><b>From:</b> <select data-rv="from" style="font-size:14px;max-width:100%">${choices.map(f => `<option value="${esc(f.email)}" ${f.email === myOpt.email ? 'selected' : ''}>${esc(f.name)} &lt;${esc(f.email)}&gt;</option>`).join('')}</select></p><p style="margin:0 0 8px;font-size:12.5px;color:#666;line-height:1.4">Anyone on the team can send as themselves or as support@. Sending as another person is Zoltan's call. The body and signature stay as written below, so check they match the From you pick.</p>` : `<p style="margin:0 0 6px;font-size:14px"><b>From:</b> ${fromLine}</p>`;
+      const toField = editable ? `<p style="margin:0 0 6px;font-size:14px"><b>To:</b> <input data-rv="to" type="text" style="font-size:14px;width:72%" value="${esc(m.to)}"></p>` : `<p style="margin:0 0 6px;font-size:14px"><b>To:</b> ${toLine}</p>`;
+      const ccField = editable ? `<p style="margin:0 0 6px;font-size:14px"><b>Cc:</b> <input data-rv="cc" type="text" style="font-size:14px;width:72%" value="${esc(m.cc || '')}"></p>` : ccLine;
+      const subjField = editable ? `<p style="margin:0 0 6px;font-size:14px"><b>Subject:</b> <input data-rv="subject" type="text" style="font-size:14px;width:72%" value="${esc(m.subject || '')}"></p>` : `<p style="margin:0 0 6px;font-size:14px"><b>Subject:</b> ${esc(m.subject || '')}</p>`;
+      wrap.innerHTML = `<div style="background:#fff;border-radius:12px;max-width:640px;width:100%;max-height:88vh;overflow:auto;padding:18px;box-shadow:0 12px 40px rgba(0,0,0,.25)"><p style="margin:0 0 12px;font-size:15px;font-weight:600;line-height:1.45">Review before it goes. Nothing is sent until you press Send it.</p>${toField}${fromField}${subjField}${ccField}${attLine}<div data-rv="bodybox" style="border:1px solid #dfe3e6;border-radius:8px;padding:12px;margin:10px 0 14px;overflow:auto">${body}</div><div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="secondary" data-rv="back">Back</button><button type="button" class="primary" data-rv="send">Send it</button></div></div>`;
       const done = val => { reviewOpen = false; document.removeEventListener('keydown', onKey); wrap.remove(); resolve(val); };
       const onKey = e => { if (e.key === 'Escape') done(false); };
       wrap.addEventListener('click', e => { if (e.target === wrap) done(false); });
-      wrap.querySelector('[data-rv="send"]').onclick = () => done(true);
+      const fromSel = wrap.querySelector('[data-rv="from"]');
+      if (fromSel && m.ratingSend && m.htmlNoSig) {
+        const box = wrap.querySelector('[data-rv="bodybox"]');
+        fromSel.onchange = () => { box.innerHTML = fromSel.value.toLowerCase() === 'ethan.blake@forcevision.ca' ? m.htmlNoSig + '<p style="font-size:12.5px;color:#666;margin:10px 0 0">Ethan\'s signature is added when it sends.</p>' : body; };
+      }
+      wrap.querySelector('[data-rv="send"]').onclick = () => {
+        if (!editable) return done(true);
+        const g = sel => { const el = wrap.querySelector(sel); return el ? el.value : null; };
+        done({ to: g('[data-rv="to"]') ?? m.to, cc: g('[data-rv="cc"]') ?? (m.cc || ''), subject: g('[data-rv="subject"]') ?? (m.subject || ''), fromEmail: fromSel ? fromSel.value : '' });
+      };
       wrap.querySelector('[data-rv="back"]').onclick = () => done(false);
       document.addEventListener('keydown', onKey);
       document.body.appendChild(wrap);
@@ -1751,14 +1778,36 @@
       const ccs = String(m.cc || '').split(',').map(s => s.trim()).filter(Boolean);
       if (!ccs.some(a => a.toLowerCase() === SUPPORT_CC)) { ccs.push(SUPPORT_CC); m = { ...m, cc: ccs.join(', ') }; }
     }
-    if (!(await reviewEmail(m, c))) return null;
+    const rv = await reviewEmail(m, c);
+    if (!rv) return null;
+    let action = m.action || 'email';
+    if (rv && typeof rv === 'object') {
+      // The review window's fields are the final word: who it goes to,
+      // who is copied, the subject, and (From picker) which mailbox it
+      // leaves from. A rating send whose From is switched to Ethan goes
+      // through the rating-email action instead, which adds Ethan's own
+      // signature on the server, so the no-signature body rides along.
+      m = { ...m, to: rv.to, cc: rv.cc, subject: rv.subject };
+      if (!m.to.trim()) { toast('Add who it goes to'); return null; }
+      if (!m.subject) { toast('Add a subject'); return null; }
+      const fromEmail = String(rv.fromEmail || '').toLowerCase();
+      if (fromEmail && fromEmail !== (myEmail || '').toLowerCase()) {
+        if (m.ratingSend && fromEmail === 'ethan.blake@forcevision.ca') {
+          action = 'rating-email';
+          if (m.textNoSig != null) m = { ...m, text: m.textNoSig };
+          if (m.htmlNoSig != null) m = { ...m, html: m.htmlNoSig };
+          m = { ...m, fromLabel: 'Ethan Blake <ethan.blake@forcevision.ca>' };
+        } else {
+          m = { ...m, from_email: fromEmail };
+        }
+      }
+    }
     let n;
     if (LIVE) {
-      const action = m.action || 'email';
-      if (action === 'email' && mailboxOk === false) { $('#mailConnect').hidden = false; $('#mb-pass').focus(); toast('Connect your mailbox first'); return null; }
+      if (action === 'email' && !m.from_email && mailboxOk === false) { $('#mailConnect').hidden = false; $('#mb-pass').focus(); toast('Connect your mailbox first'); return null; }
       const label = btn.textContent; btn.disabled = true; btn.textContent = 'Sending…';
       try {
-        const { action: _act, fromLabel: _fromLabel, displayText: _displayText, displayHtml: _displayHtml, ...payload } = m;
+        const { action: _act, fromLabel: _fromLabel, displayText: _displayText, displayHtml: _displayHtml, ratingSend: _ratingSend, textNoSig: _textNoSig, htmlNoSig: _htmlNoSig, ...payload } = m;
         const r = await callFn({ action, deal_id: x ? x.id : null, contact_id: c && c.id ? c.id : null, ...payload });
         if (r.error === 'connect') { mailboxOk = false; $('#mailConnect').hidden = false; $('#mb-pass').focus(); toast(r.message); return null; }
         mailboxOk = true; n = r.note;
@@ -1770,7 +1819,7 @@
     }
     if (x) x.notes.push(n);
     if (c && c.id) { c.log = c.log || []; c.log.push(n); }
-    toast(LIVE ? `Sent from ${m.fromLabel || myEmail} · saved in the notes` : 'Demo: added to the notes, not really sent');
+    toast(LIVE ? `Sent from ${m.fromLabel || m.from_email || myEmail} · saved in the notes` : 'Demo: added to the notes, not really sent');
     return n;
   }
   // Logging an email by hand (Asad, Dec 6): an email sent or received
@@ -2192,7 +2241,9 @@
         const faceUrl = n => { const qq = ratingParams(c, pick, fn); qq.set('r', n); return `https://forcevision.github.io/crm/rate.html?${qq.toString()}`; };
         const facesHtml = [[1, '😡', 'Terrible'], [2, '🙁', 'Bad'], [3, '😐', 'OK'], [4, '😀', 'Great'], [5, '🤩', 'Amazing']].map(([n, e, l]) => `<td align="center" style="padding:0 7px"><a href="${faceUrl(n)}" style="text-decoration:none"><span style="font-size:44px;line-height:1.25">${e}</span><br><span style="font-size:12.5px;color:#78909C">${l}</span></a></td>`).join('');
         const html = `<div style="margin:0;padding:0;background:#ffffff"><table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr><td align="center"><table role="presentation" cellpadding="0" cellspacing="0" width="600" style="max-width:600px;width:100%"><tr><td align="center" style="padding:18px 10px 0"><img src="https://forcevision.github.io/crm/logo-master-web.png" alt="ForceVision" width="320" style="width:320px;max-width:85%;height:auto;display:block"><div style="color:#E88828;font-family:Arial,Helvetica,sans-serif;font-size:12px;font-weight:700;letter-spacing:2.5px;text-transform:uppercase;padding-top:10px">Constant Vigilance. Asset Protection.</div></td></tr><tr><td style="padding:14px 10px 0"><div style="border-top:4px solid #E88828;font-size:0;line-height:0">&nbsp;</div></td></tr><tr><td style="padding:18px 10px 0"><table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border:1px solid #E3E6E8;border-radius:14px"><tr><td align="center" style="padding:30px 18px 26px;font-family:Arial,Helvetica,sans-serif"><div style="font-size:15px;color:#2D2D2D;text-align:left">${esc(greet)}</div><div style="font-size:27px;font-weight:600;color:#37474F;padding-top:14px">${esc(question)}</div><div style="font-size:15px;color:#6E6E6E;padding-top:6px">We would love to know how we did. Tap a face.</div><table role="presentation" cellpadding="0" cellspacing="0" align="center" style="margin-top:20px"><tr>${facesHtml}</tr></table><div style="font-size:13.5px;color:#6E6E6E;padding-top:16px">Tap a face to rate. You can add a comment on the page that opens.</div></td></tr></table></td></tr></table></td></tr></table><br>${sigHtml()}</div>`;
-        const n = await sendEmail(rsBtn, null, c, { to: c.email, cc: '', subject: question, text, html });
+        const textNoSig = text.slice(0, text.length - sigText().length).replace(/\s+$/, '');
+        const htmlNoSig = html.replace(`<br>${sigHtml()}</div>`, '</div>');
+        const n = await sendEmail(rsBtn, null, c, { to: c.email, cc: '', subject: question, text, html, ratingSend: true, textNoSig, htmlNoSig });
         if (n) openContact(c.id);
       };
       // The pilot disclaimer (Dec 8, 2026): one click sends the exact email
