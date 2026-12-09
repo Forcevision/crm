@@ -5,7 +5,7 @@
   const DAY = 86400000;
   // Stage reminders: a deal with no update for this many days in its stage emails its owner (weekdays, 8 AM). Keep in step with STAGE_DAYS in supabase/functions/notify.
   const STAGE_DAYS = { 'New lead': 2, 'Contacted': 4, 'Site visit': 3, 'Proposal sent': 3, 'Negotiation': 5 };
-  const APP_VERSION = '20261209c'; // must match app.js?v= in index.html; used by the self-update check
+  const APP_VERSION = '20261209d'; // must match app.js?v= in index.html; used by the self-update check
   let TEAM = ['Zoltan', 'Motasim', 'Maham'];
   let CO = 'ForceVision', companyId = null, myCompanies = [], members = []; // signed in: the company being viewed and its team
   const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -1637,11 +1637,11 @@
       const wrap = document.createElement('div');
       wrap.setAttribute('style', 'position:fixed;inset:0;z-index:1000;background:rgba(15,28,43,.45);display:flex;align-items:center;justify-content:center;padding:16px');
       const toLine = c && c.name ? `${esc(c.name)} &lt;${esc(m.to)}&gt;` : esc(m.to);
-      const fromLine = LIVE ? esc(myEmail || 'your ForceVision mailbox') : 'Demo only: nothing is really sent';
+      const fromLine = LIVE ? esc(m.fromLabel || myEmail || 'your ForceVision mailbox') : 'Demo only: nothing is really sent';
       const ccLine = m.cc && String(m.cc).trim() ? `<p style="margin:0 0 6px;font-size:14px"><b>Cc:</b> ${esc(m.cc)}</p>` : '';
       const atts = (m.attachments || []).filter(a => a && a.filename);
       const attLine = atts.length ? `<p style="margin:0 0 6px;font-size:14px"><b>Attached:</b> ${atts.map(a => esc(a.filename)).join(', ')}</p>` : '';
-      const body = m.html ? m.html : bodyHtml(m.text || '');
+      const body = m.displayHtml ? m.displayHtml : (m.html ? m.html : bodyHtml(m.displayText || m.text || ''));
       wrap.innerHTML = `<div style="background:#fff;border-radius:12px;max-width:640px;width:100%;max-height:88vh;overflow:auto;padding:18px;box-shadow:0 12px 40px rgba(0,0,0,.25)"><p style="margin:0 0 12px;font-size:15px;font-weight:600;line-height:1.45">Review before it goes. Nothing is sent until you press Send it.</p><p style="margin:0 0 6px;font-size:14px"><b>To:</b> ${toLine}</p><p style="margin:0 0 6px;font-size:14px"><b>From:</b> ${fromLine}</p><p style="margin:0 0 6px;font-size:14px"><b>Subject:</b> ${esc(m.subject || '')}</p>${ccLine}${attLine}<div style="border:1px solid #dfe3e6;border-radius:8px;padding:12px;margin:10px 0 14px;overflow:auto">${body}</div><div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="secondary" data-rv="back">Back</button><button type="button" class="primary" data-rv="send">Send it</button></div></div>`;
       const done = val => { reviewOpen = false; document.removeEventListener('keydown', onKey); wrap.remove(); resolve(val); };
       const onKey = e => { if (e.key === 'Escape') done(false); };
@@ -1661,10 +1661,12 @@
     if (!(await reviewEmail(m, c))) return null;
     let n;
     if (LIVE) {
-      if (mailboxOk === false) { $('#mailConnect').hidden = false; $('#mb-pass').focus(); toast('Connect your mailbox first'); return null; }
+      const action = m.action || 'email';
+      if (action === 'email' && mailboxOk === false) { $('#mailConnect').hidden = false; $('#mb-pass').focus(); toast('Connect your mailbox first'); return null; }
       const label = btn.textContent; btn.disabled = true; btn.textContent = 'Sending…';
       try {
-        const r = await callFn({ action: 'email', deal_id: x ? x.id : null, contact_id: c && c.id ? c.id : null, ...m });
+        const { action: _act, fromLabel: _fromLabel, displayText: _displayText, displayHtml: _displayHtml, ...payload } = m;
+        const r = await callFn({ action, deal_id: x ? x.id : null, contact_id: c && c.id ? c.id : null, ...payload });
         if (r.error === 'connect') { mailboxOk = false; $('#mailConnect').hidden = false; $('#mb-pass').focus(); toast(r.message); return null; }
         mailboxOk = true; n = r.note;
       } catch (err) { toast(`Not sent: ${err.message}`); return null; }
@@ -1675,7 +1677,7 @@
     }
     if (x) x.notes.push(n);
     if (c && c.id) { c.log = c.log || []; c.log.push(n); }
-    toast(LIVE ? `Sent from ${myEmail} · saved in the notes` : 'Demo: added to the notes, not really sent');
+    toast(LIVE ? `Sent from ${m.fromLabel || myEmail} · saved in the notes` : 'Demo: added to the notes, not really sent');
     return n;
   }
   // Logging an email by hand (Asad, Dec 6): an email sent or received
@@ -2296,6 +2298,22 @@
     // collapsed copy), the fallback splits it at the body's greeting
     // ("Hello ..."): the subject runs from the prefix to the greeting and
     // the body is the rest, as one paragraph.
+    // Ethan's signature, display copy (Dec 9, 2026): the proposal email is
+    // sent by the server from Ethan's mailbox (function action
+    // 'proposal-email'), which appends Ethan's signature itself. These two
+    // constants mirror the function's ETHAN_SIG_TEXT / ETHAN_SIG_HTML word
+    // for word, and are used ONLY to render the review window, so what
+    // Zoltan reviews is exactly what the client receives. The payload sent
+    // to the server carries NO signature, so it is never doubled.
+    const ETHAN_SIG_TEXT = 'Ethan Blake\nExecutive Assistant to the Owner | ForceVision\n2390 Prospect St, Burlington, ON L7R 2A8\nT: (289) 288-3954 | E: ethan.blake@forcevision.ca\nwww.forcevision.ca\nConstant Vigilance. Asset Protection.';
+    const ETHAN_SIG_HTML = `<div style="font-family: 'Times New Roman', Times, serif; font-size: 10pt; color: #000000; line-height: 1.2"><img style="max-width: 160px; height: auto; display: block; margin: 2px 0" src="https://forcevision-box-2.tail5f6771.ts.net:8443/fv-open/logo-email-e88828.png" alt="ForceVision" />
+<div style="border-top: 2px solid #E88828; margin: 3px 0 0; font-size: 2px; line-height: 2px;">&nbsp;</div>
+<strong style="font-size: 12pt">Ethan Blake</strong><br /><span style="color: #E88828"><strong>EXECUTIVE ASSISTANT TO THE OWNER | FORCEVISION</strong></span>
+<div style="margin-top: 2px"><span style="color: #E88828">•</span> 2390 Prospect St. Burlington On. L7R 2A8<br /><span style="color: #E88828">•</span> T: (289) 288-3954 | E: ethan.blake@forcevision.ca<br /><span style="color: #E88828">•</span> <span style="color: #E88828">www.forcevision.ca</span></div>
+<div style="color: #808080; margin-top: 2px"><em>Constant Vigilance. Asset Protection.</em></div>
+<div style="margin-top: 2px"><a href="https://forcevision.ca" style="text-decoration: none"><strong style="color: #C00000">24/7 AI Monitoring</strong> <span style="color: #333333; font-size: 9pt">by ForceVision</span></a></div>
+<div style="border-top: 1px dashed #808080; margin: 4px 0; font-size: 0; line-height: 0"></div>
+<span style="font-size: 8pt; color: #808080"><strong>CONFIDENTIALITY &amp; SECURITY NOTICE:</strong> This email and any attachments are intended solely for the named recipient(s) and may contain confidential, proprietary, personal, or security-sensitive information. Unauthorized access, use, copying, or disclosure is prohibited. If you received this email in error, please notify the sender immediately and delete the message and attachments without retaining or distributing copies.</span></div>`;
     const parseCoverNote = noteText => {
       const raw = String(noteText || '').slice('Proposal cover note:'.length);
       if (raw.includes('¶')) {
@@ -2313,7 +2331,7 @@
       const cover = (c.log || []).filter(n => String(n.text || '').startsWith('Proposal cover note:')).sort((a, b) => String(a.at || '').localeCompare(String(b.at || ''))).pop();
       const file = [...rows].reverse().find(r => String(r.name || '').includes('Proposal'));
       if (!cover || !file) { sec.innerHTML = ''; return; }
-      sec.innerHTML = `<h3>Proposal</h3><p class="draft-meta">Blue buttons send an email, after you review it.</p><p class="draft-meta">File: ${esc(file.name)}</p>${c.email ? '<div class="actions"><button type="button" class="primary" id="cProposalSend" title="Opens a review of the proposal email first: who it goes to, the subject, the whole cover note, and the proposal PDF named as the attachment. Nothing sends until you press Send it in the review.">Send the proposal by email</button></div>' : '<p class="draft-meta">No email address on this record, so there is no email button.</p>'}`;
+      sec.innerHTML = `<h3>Proposal</h3><p class="draft-meta">Blue buttons send an email, after you review it. This one goes out from Ethan Blake, with Zoltan and support copied.</p><p class="draft-meta">File: ${esc(file.name)}</p>${c.email ? '<div class="actions"><button type="button" class="primary" id="cProposalSend" title="Opens a review of the proposal email first: who it goes to, that it comes from Ethan Blake, the subject, the whole cover note, and the proposal PDF named as the attachment. Nothing sends until you press Send it in the review.">Send the proposal by email</button></div>' : '<p class="draft-meta">No email address on this record, so there is no email button.</p>'}`;
       const btn = sec.querySelector('#cProposalSend'); if (!btn) return;
       btn.onclick = async () => {
         const { subject, text } = parseCoverNote(cover.text);
@@ -2325,10 +2343,14 @@
           pdfB64 = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1] || ''); fr.onerror = () => rej(new Error('read failed')); fr.readAsDataURL(data); });
           if (!pdfB64) throw new Error('read failed');
         } catch { toast('The proposal file could not be loaded, so nothing was sent.'); return; }
-        // The sender's own signature goes under the cover note, appended
-        // here (before sendEmail, so the review shows it too) with the
-        // same sigText()/sigHtml() pair the compose box uses.
-        const n = await sendEmail(btn, null, c, { to: c.email, cc: '', subject, text: `${text}\n\n${sigText()}`, html: `${bodyHtml(text)}<br>${sigHtml()}`, attachments: [{ filename: file.name, content_type: file.mime || 'application/pdf', content_base64: pdfB64 }] });
+        // The proposal goes out from Ethan's mailbox (Zoltan's plan, Dec 9,
+        // 2026): the payload carries the cover note with NO signature and
+        // routes to the function's 'proposal-email' action, which appends
+        // Ethan's signature and sends from ethan.blake@forcevision.ca with
+        // Zoltan and support copied. The review shows Ethan as the sender
+        // and renders the display copy (cover note + Ethan's signature), so
+        // what is reviewed is exactly what the client receives.
+        const n = await sendEmail(btn, null, c, { to: c.email, cc: 'zoltan@forcevision.ca, support@forcevision.ca', subject, text, html: bodyHtml(text), attachments: [{ filename: file.name, content_type: file.mime || 'application/pdf', content_base64: pdfB64 }], action: 'proposal-email', fromLabel: 'Ethan Blake <ethan.blake@forcevision.ca>', displayText: `${text}\n\n${ETHAN_SIG_TEXT}`, displayHtml: `${bodyHtml(text)}<br>${ETHAN_SIG_HTML}` });
         if (!n) return;
         note(c, `Proposal emailed to ${c.email}: "${subject}" with ${file.name} attached`, null, 'log'); saveContact(c); openContact(c.id);
       };
