@@ -5,7 +5,7 @@
   const DAY = 86400000;
   // Stage reminders: a deal with no update for this many days in its stage emails its owner (weekdays, 8 AM). Keep in step with STAGE_DAYS in supabase/functions/notify.
   const STAGE_DAYS = { 'New lead': 2, 'Contacted': 4, 'Site visit': 3, 'Proposal sent': 3, 'Negotiation': 5 };
-  const APP_VERSION = '20261208e'; // must match app.js?v= in index.html; used by the self-update check
+  const APP_VERSION = '20261208f'; // must match app.js?v= in index.html; used by the self-update check
   let TEAM = ['Zoltan', 'Motasim', 'Maham'];
   let CO = 'ForceVision', companyId = null, myCompanies = [], members = []; // signed in: the company being viewed and its team
   const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -1770,16 +1770,35 @@
 
   // ---------- Calendar ----------
   let calStart = null; // Monday of the week shown
+  let calMode = 'month'; // 'month' = grid (the default, what Motasim asked for), 'week' = the original 7-day list
+  let calMonth = null; // first of the month shown in the grid
+  let calSel = null; // ymd of the day whose items are listed under the grid
+  const calYmd = t => `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+  const fuRow = x => { const c = contactOf(x); return `<li class="row" data-deal="${x.id}"><span class="act-icon fu" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 7v5l3 2"/><circle cx="12" cy="12" r="8"/></svg></span><div class="row-main"><div class="row-title">${esc(x.nextAction || 'Follow up')}</div><div class="row-sub">Follow-up · ${esc(c.company || x.title)}${x.owner ? ' · ' + esc(x.owner) : ''}</div></div><div class="row-meta">${duePill(x)}</div></li>`; };
+  const calInvRow = v => { const c = invContact(v); const x = invDeal(v); return `<li class="row" data-inv="${v.id}"><span class="act-icon inv" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 3h12v18l-2-1.6L14 21l-2-1.6L10 21l-2-1.6L6 21z"/><path d="M9 8h6M9 12h6"/></svg></span><div class="row-main"><div class="row-title">Invoice ${esc(v.number)}</div><div class="row-sub">Due date · ${esc(c.company || (x && x.title) || '')}${x && x.owner ? ' · ' + esc(x.owner) : ''}</div></div><div class="row-meta">${invPill(v)}</div></li>`; };
+  const calToggle = () => `<span class="cal-viewtoggle"><button class="secondary${calMode === 'month' ? ' on' : ''}" id="calViewMonth">Month</button><button class="secondary${calMode === 'week' ? ' on' : ''}" id="calViewWeek">Week</button></span>`;
+  const wireCalToggle = () => { $('#calViewMonth').onclick = () => { calMode = 'month'; render(); }; $('#calViewWeek').onclick = () => { calMode = 'week'; render(); }; };
   function renderCalendar() {
+    const follow = deals.filter(x => OPEN.includes(x.stage) && matches(x) && x.followUp);
+    // Invoice due dates: invoices is loaded at boot (company-filtered, same list the
+    // Invoices view reads). Unpaid only: Paid is settled and Void is dead. The who
+    // filter mirrors renderInvoices (the invoice's deal owner); the search box
+    // matches number / company / name / deal title, also as in renderInvoices.
+    const invDue = (Array.isArray(invoices) ? invoices : []).filter(v => {
+      if (!v.dueDate || v.status === 'Paid' || v.status === 'Void') return false;
+      const x = invDeal(v);
+      if (who !== 'all' && x && x.owner !== who) return false;
+      if (query) { const c = invContact(v); if (![v.number, c.company, c.name, x && x.title].join(' ').toLowerCase().includes(query)) return false; }
+      return true;
+    });
+    if (calMode === 'month') return renderCalMonth(follow, invDue);
     if (!calStart) { calStart = new Date(today); calStart.setDate(calStart.getDate() - ((calStart.getDay() + 6) % 7)); }
     const end = new Date(calStart); end.setDate(end.getDate() + 7);
     const items = acts.filter(a => a.status !== 'cancelled' && mineAct(a) && new Date(a.startsAt) >= calStart && new Date(a.startsAt) < end && (deals.find(x => x.id === a.dealId) || {}).archived !== true);
-    const follow = deals.filter(x => OPEN.includes(x.stage) && matches(x) && x.followUp);
     const late = acts.filter(a => a.status !== 'cancelled' && mineAct(a) && actLate(a) && new Date(a.startsAt) < calStart);
     const days = [...Array(7)].map((_, i) => { const t = new Date(calStart); t.setDate(t.getDate() + i); return t; });
     const ymd = t => `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
     const label = `${calStart.toLocaleDateString('en-CA', { month: 'short', day: 'numeric' })} – ${new Date(end - DAY).toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric' })}`;
-    const fuRow = x => { const c = contactOf(x); return `<li class="row" data-deal="${x.id}"><span class="act-icon fu" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 7v5l3 2"/><circle cx="12" cy="12" r="8"/></svg></span><div class="row-main"><div class="row-title">${esc(x.nextAction || 'Follow up')}</div><div class="row-sub">Follow-up · ${esc(c.company || x.title)}${x.owner ? ' · ' + esc(x.owner) : ''}</div></div><div class="row-meta">${duePill(x)}</div></li>`; };
     const body = days.map(t => {
       const k = ymd(t);
       const list = items.filter(a => localDay(a.startsAt) === k).sort((a, b) => a.startsAt.localeCompare(b.startsAt));
@@ -1787,13 +1806,60 @@
       const isToday = k === ymd(today);
       return `<div class="section-label${isToday ? ' cal-today' : ''}">${t.toLocaleDateString('en-CA', { weekday: 'long', month: 'short', day: 'numeric' })}${isToday ? ' · Today' : ''}</div>${list.map(a => actRow(a, true, true)).join('')}${fus.map(fuRow).join('')}${!list.length && !fus.length ? '<li class="empty cal-empty">Nothing planned.</li>' : ''}`;
     }).join('');
-    $('#view').innerHTML = `<div class="cal-tools"><button class="secondary" id="calPrev" aria-label="Previous week">‹</button><button class="secondary" id="calNow">This week</button><button class="secondary" id="calNext" aria-label="Next week">›</button><b class="cal-label">${label}</b></div>
+    $('#view').innerHTML = `<div class="cal-tools"><button class="secondary" id="calPrev" aria-label="Previous week">‹</button><button class="secondary" id="calNow">This week</button><button class="secondary" id="calNext" aria-label="Next week">›</button><b class="cal-label">${label}</b>${calToggle()}</div>
       ${late.length ? `<div class="panel cal-late"><div class="panel-head"><h2>Overdue tasks</h2><span class="count">${late.length}</span></div><ul class="list">${late.map(a => actRow(a, true)).join('')}</ul></div>` : ''}
       <div class="panel"><ul class="list">${body}</ul></div>
       <p class="import-note">Meetings, tasks and follow-up dates${who === 'all' ? ' for the whole team' : ` for ${esc(who)}`}. Add a task or meeting from a lead (open it in Pipeline).</p>`;
     $('#calPrev').onclick = () => { calStart.setDate(calStart.getDate() - 7); render(); };
     $('#calNext').onclick = () => { calStart.setDate(calStart.getDate() + 7); render(); };
     $('#calNow').onclick = () => { calStart = null; render(); };
+    wireCalToggle();
+  }
+  function renderCalMonth(follow, invDue) {
+    if (!calMonth) calMonth = new Date(today.getFullYear(), today.getMonth(), 1);
+    const y = calMonth.getFullYear(), m = calMonth.getMonth();
+    const first = new Date(y, m, 1);
+    const lead = (first.getDay() + 6) % 7; // days before the 1st to reach Monday
+    const gridStart = new Date(y, m, 1 - lead);
+    const weeks = Math.ceil((lead + new Date(y, m + 1, 0).getDate()) / 7);
+    const gridEnd = new Date(gridStart); gridEnd.setDate(gridEnd.getDate() + weeks * 7);
+    const cells = [...Array(weeks * 7)].map((_, i) => { const t = new Date(gridStart); t.setDate(t.getDate() + i); return t; });
+    const items = acts.filter(a => a.status !== 'cancelled' && mineAct(a) && new Date(a.startsAt) >= gridStart && new Date(a.startsAt) < gridEnd && (deals.find(x => x.id === a.dealId) || {}).archived !== true);
+    const late = acts.filter(a => a.status !== 'cancelled' && mineAct(a) && actLate(a) && new Date(a.startsAt) < gridStart);
+    const todayK = calYmd(today);
+    if (!calSel || !cells.some(t => calYmd(t) === calSel)) calSel = cells.some(t => calYmd(t) === todayK) ? todayK : calYmd(first);
+    const dayItems = k => ({
+      list: items.filter(a => localDay(a.startsAt) === k).sort((a, b) => a.startsAt.localeCompare(b.startsAt)),
+      fus: follow.filter(x => x.followUp === k),
+      invs: invDue.filter(v => v.dueDate === k),
+    });
+    const chip = (cls, title, isLate) => `<span class="cal-chip ${cls}${isLate ? ' late' : ''}" title="${esc(title)}">${esc(title)}</span>`;
+    const grid = cells.map(t => {
+      const k = calYmd(t);
+      const di = dayItems(k);
+      const all = [
+        ...di.list.map(a => chip(a.kind === 'task' ? 'act task' : 'act meet', a.title, actLate(a))),
+        ...di.fus.map(x => chip('fu', x.nextAction || 'Follow up', daysFrom(x.followUp) < 0)),
+        ...di.invs.map(v => chip('inv', `Invoice ${v.number}`, invOverdue(v))),
+      ];
+      return `<div class="cal-cell${t.getMonth() !== m ? ' other' : ''}${k === todayK ? ' today' : ''}${k === calSel ? ' sel' : ''}" data-day="${k}" role="button" tabindex="0" aria-label="${t.toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}"><span class="cal-dnum">${t.getDate()}</span>${all.slice(0, 3).join('')}${all.length > 3 ? `<span class="cal-more">+${all.length - 3} more</span>` : ''}</div>`;
+    }).join('');
+    const sel = dayItems(calSel);
+    const selDate = new Date(calSel + 'T00:00:00');
+    const label = first.toLocaleDateString('en-CA', { month: 'long', year: 'numeric' });
+    $('#view').innerHTML = `<div class="cal-tools"><button class="secondary" id="calPrev" aria-label="Previous month">‹</button><button class="secondary" id="calNow">This month</button><button class="secondary" id="calNext" aria-label="Next month">›</button><b class="cal-label">${label}</b>${calToggle()}</div>
+      ${late.length ? `<div class="panel cal-late"><div class="panel-head"><h2>Overdue tasks</h2><span class="count">${late.length}</span></div><ul class="list">${late.map(a => actRow(a, true)).join('')}</ul></div>` : ''}
+      <div class="cal-grid">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(dw => `<div class="cal-dow">${dw}</div>`).join('')}${grid}</div>
+      <div class="panel"><ul class="list"><div class="section-label${calSel === todayK ? ' cal-today' : ''}">${selDate.toLocaleDateString('en-CA', { weekday: 'long', month: 'short', day: 'numeric' })}${calSel === todayK ? ' · Today' : ''}</div>${sel.list.map(a => actRow(a, true, true)).join('')}${sel.fus.map(fuRow).join('')}${sel.invs.map(calInvRow).join('')}${!sel.list.length && !sel.fus.length && !sel.invs.length ? '<li class="empty cal-empty">Nothing planned.</li>' : ''}</ul></div>
+      <p class="import-note">Meetings, tasks, follow-up dates and invoice due dates${who === 'all' ? ' for the whole team' : ` for ${esc(who)}`}. Tap a day to see everything on it. Add a task or meeting from a lead (open it in Pipeline).</p>`;
+    $('#calPrev').onclick = () => { calMonth = new Date(y, m - 1, 1); calSel = null; render(); };
+    $('#calNext').onclick = () => { calMonth = new Date(y, m + 1, 1); calSel = null; render(); };
+    $('#calNow').onclick = () => { calMonth = null; calSel = null; render(); };
+    wireCalToggle();
+    document.querySelectorAll('#view .cal-cell').forEach(c => {
+      c.onclick = () => { calSel = c.dataset.day; render(); };
+      c.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); calSel = c.dataset.day; render(); } };
+    });
   }
 
   // ---------- Drawer: contact ----------
