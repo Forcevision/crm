@@ -2428,17 +2428,30 @@
   function wireAttachments(c) {
     const list = $('#cAttachList'); if (!list) return;
     const human = n => n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : n > 1024 ? Math.round(n / 1024) + ' KB' : n + ' B';
+    // ---------- Which file is the proposal (Dec 10, 2026) ----------
+    // Zoltan's rule: no filename guessing. Any attached file gets a "Use as
+    // proposal" tap; the tap writes a marker note on the record ("Proposal
+    // file: [id] name", newest wins) and that file is the proposal from then
+    // on, whatever its name. The old filename match stays only as a fallback
+    // for records marked before this existed.
+    const proposalMarkId = () => { const m = (c.log || []).filter(n => String(n.text || '').startsWith('Proposal file:')).sort((a, b) => String(a.at || '').localeCompare(String(b.at || ''))).pop(); if (!m) return null; const mm = String(m.text).match(/\[(\d+)\]/); return mm ? +mm[1] : null; };
+    const proposalFileFor = rows => { const id = proposalMarkId(); if (id != null) { const f = rows.find(r => r.id === id); if (f) return f; } return [...rows].reverse().find(r => String(r.name || '').includes('Proposal')) || null; };
     const draw = rows => {
-      list.innerHTML = rows.length ? `<ul class="list">${rows.map(r => `<li class="row"><div class="row-main"><div class="row-title">${esc(r.name)}</div><div class="row-sub num">${human(r.size || 0)}</div></div><div class="row-meta"><button class="secondary" data-att-open="${r.id}">Open</button> <button class="secondary" data-att-del="${r.id}">Remove</button></div></li>`).join('')}</ul>` : '<p class="empty">No files attached yet.</p>';
+      const markedId = proposalMarkId();
+      list.innerHTML = rows.length ? `<ul class="list">${rows.map(r => `<li class="row"><div class="row-main"><div class="row-title">${esc(r.name)}</div><div class="row-sub num">${human(r.size || 0)}</div></div><div class="row-meta">${r.id === markedId ? '<span class="pill blue">Proposal</span>' : `<button class="secondary" data-att-proposal="${r.id}" title="Make this file the proposal for this record. The Proposal section below then works from this file, whatever its name is.">Use as proposal</button>`} <button class="secondary" data-att-open="${r.id}">Open</button> <button class="secondary" data-att-del="${r.id}">Remove</button></div></li>`).join('')}</ul>` : '<p class="empty">No files attached yet.</p>';
       list.querySelectorAll('[data-att-open]').forEach(b => b.onclick = async () => { const r = rows.find(k => k.id === +b.dataset.attOpen); const { data, error } = await sb.storage.from('attachments').createSignedUrl(r.path, 3600); if (error) return failed(error); window.open(data.signedUrl, '_blank'); });
       list.querySelectorAll('[data-att-del]').forEach(b => b.onclick = async () => { const r = rows.find(k => k.id === +b.dataset.attDel); if (!confirm('Remove ' + r.name + '?')) return; const { error } = await sb.storage.from('attachments').remove([r.path]); if (error) return failed(error); const d = await sb.from('attachments').delete().eq('id', r.id); if (d.error) return failed(d.error); toast('File removed'); load(); });
+      list.querySelectorAll('[data-att-proposal]').forEach(b => b.onclick = () => { const r = rows.find(k => k.id === +b.dataset.attProposal); if (!r) return; note(c, `Proposal file: [${r.id}] ${r.name}`, null, 'log'); saveContact(c); toast('Set as the proposal'); draw(rows); });
       drawProposal(rows);
     };
-    // ---------- Proposal send (Dec 9, 2026) ----------
-    // The Proposal group appears only when this record has BOTH a file
-    // whose name contains "Proposal" (the newest one wins) AND a note
-    // starting "Proposal cover note:". The note is the whole email (see
-    // parseCoverNote below for how subject and body are taken from it).
+    // ---------- Proposal send (Dec 9, 2026; marking Dec 10, 2026) ----------
+    // The Proposal group appears when this record has a proposal file: the
+    // file marked with "Use as proposal" (a "Proposal file:" note, newest
+    // wins), or, for older records, the newest file whose name contains
+    // "Proposal". The email send also needs a note starting "Proposal cover
+    // note:"; the note is the whole email (see parseCoverNote below for how
+    // subject and body are taken from it). The group also carries the "Put
+    // in pipeline" tap, which needs no cover note.
     // Nothing about any client is written in the code; it all comes from
     // the record. The send goes through sendEmail with the PDF attached,
     // so it passes the same review as every other CRM email.
@@ -2482,9 +2495,31 @@
     const drawProposal = rows => {
       const sec = $('#cProposalSection'); if (!sec) return;
       const cover = (c.log || []).filter(n => String(n.text || '').startsWith('Proposal cover note:')).sort((a, b) => String(a.at || '').localeCompare(String(b.at || ''))).pop();
-      const file = [...rows].reverse().find(r => String(r.name || '').includes('Proposal'));
-      if (!cover || !file) { sec.innerHTML = ''; return; }
-      sec.innerHTML = `<h3>Proposal</h3><p class="draft-meta">Blue buttons send an email, after you review it. This one goes out from Ethan Blake, with Zoltan and support copied.</p><p class="draft-meta">File: ${esc(file.name)}</p>${c.email ? '<div class="actions"><button type="button" class="primary" id="cProposalSend" title="Opens a review of the proposal email first: who it goes to, that it comes from Ethan Blake, the subject, the whole cover note, and the proposal PDF named as the attachment. Nothing sends until you press Send it in the review.">Send the proposal by email</button></div>' : '<p class="draft-meta">No email address on this record, so there is no email button.</p>'}`;
+      const file = proposalFileFor(rows);
+      if (!file) { sec.innerHTML = ''; return; }
+      // Put in pipeline (Dec 10, 2026): one tap, pick the stage, the deal is
+      // created in the background. No form. If this contact already has an
+      // open deal, the section says so instead of making a duplicate.
+      const openDeal = deals.filter(x => x.contactId === c.id && !x.archived && OPEN.includes(x.stage)).sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))[0];
+      const pipelineHtml = openDeal
+        ? `<p class="draft-meta">In the pipeline: ${esc(openDeal.title)} (${esc(openDeal.stage)}).</p>`
+        : `<div class="actions"><button type="button" class="secondary" id="cPipelineBtn" title="Creates a deal for this contact in the pipeline, at the stage you pick next. No form to fill in. The deal value starts at $0 and can be set on the deal itself.">Put in pipeline</button></div><div id="cPipelineStages" hidden><p class="draft-meta">Pick the stage:</p><div class="actions">${STAGES.map(s => `<button type="button" class="secondary" data-pipeline-stage="${esc(s)}">${esc(s)}</button>`).join('')}</div></div>`;
+      const sendHtml = cover
+        ? (c.email ? '<div class="actions"><button type="button" class="primary" id="cProposalSend" title="Opens a review of the proposal email first: who it goes to, that it comes from Ethan Blake, the subject, the whole cover note, and the proposal PDF named as the attachment. Nothing sends until you press Send it in the review.">Send the proposal by email</button></div>' : '<p class="draft-meta">No email address on this record, so there is no email button.</p>')
+        : '<p class="draft-meta">To email this proposal, add a note that starts with "Proposal cover note:" and holds the email wording.</p>';
+      sec.innerHTML = `<h3>Proposal</h3><p class="draft-meta">Blue buttons send an email, after you review it. This one goes out from Ethan Blake, with Zoltan and support copied.</p><p class="draft-meta">File: ${esc(file.name)}</p>${sendHtml}${pipelineHtml}`;
+      const pipeBtn = sec.querySelector('#cPipelineBtn');
+      if (pipeBtn) pipeBtn.onclick = () => { const box = sec.querySelector('#cPipelineStages'); if (box) { box.hidden = false; pipeBtn.disabled = true; } };
+      sec.querySelectorAll('[data-pipeline-stage]').forEach(b => b.onclick = async () => {
+        const stage = b.dataset.pipelineStage;
+        const base = (c.company || c.name || '').trim();
+        const title = base ? `${base} - Proposal` : 'Proposal';
+        const nd = { id: null, contactId: c.id, owner: TEAM[0], title, site: [c.address, c.city].filter(Boolean).join(', '), needs: '', value: 0, stage, nextAction: stage === 'Proposal sent' ? 'Follow up on proposal' : '', followUp: '', proposal: '', notes: [] };
+        if (LIVE) { sec.querySelectorAll('[data-pipeline-stage]').forEach(x => x.disabled = true); try { [nd.id] = await insertRows('deals', [dealToDb(nd)]); } catch (err) { sec.querySelectorAll('[data-pipeline-stage]').forEach(x => x.disabled = false); return failed(err); } } else nd.id = ++uid;
+        deals.push(nd);
+        note(c, `Put in the pipeline: "${title}" created at stage ${stage}, from the proposal file ${file.name}.`, null, 'log'); saveContact(c);
+        toast('In the pipeline'); openContact(c.id);
+      });
       const btn = sec.querySelector('#cProposalSend'); if (!btn) return;
       btn.onclick = async () => {
         const { subject, text } = parseCoverNote(cover.text);
