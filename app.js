@@ -5,7 +5,7 @@
   const DAY = 86400000;
   // Stage reminders: a deal with no update for this many days in its stage emails its owner (weekdays, 8 AM). Keep in step with STAGE_DAYS in supabase/functions/notify.
   const STAGE_DAYS = { 'New lead': 2, 'Contacted': 4, 'Site visit': 3, 'Proposal sent': 3, 'Negotiation': 5 };
-  const APP_VERSION = '20261209f'; // must match app.js?v= in index.html; used by the self-update check
+  const APP_VERSION = '20261210a'; // must match app.js?v= in index.html; used by the self-update check
   let TEAM = ['Zoltan', 'Motasim', 'Maham'];
   let CO = 'ForceVision', companyId = null, myCompanies = [], members = []; // signed in: the company being viewed and its team
   const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -608,6 +608,23 @@
     const nudges = open.filter(needsNudge).map(x => [x, stageAge(x)]).sort((a, b) => (b[1].idle - b[1].limit) - (a[1].idle - a[1].limit));
     const tasks = group('Overdue', overdue) + group('Due today', due) + group('Next 7 days', upcoming);
 
+    // Records that make the pipeline and contact list harder to trust. Test records are left out.
+    const isTest = c => /\btest\b/i.test(`${c.company || ''} ${c.name || ''}`);
+    const fix = [];
+    open.filter(x => !isTest(contactOf(x))).forEach(x => {
+      const c = contactOf(x), name = esc(c.company || x.title);
+      if (!x.value) fix.push(`<li class="row" data-deal="${x.id}"><div class="row-main"><div class="row-title">${name}</div><div class="row-sub">${esc(x.title)} · no deal value</div></div><div class="row-meta">${stagePill(x.stage)}</div></li>`);
+      if (!x.followUp) fix.push(`<li class="row" data-deal="${x.id}"><div class="row-main"><div class="row-title">${name}</div><div class="row-sub">${esc(x.title)} · no follow-up date</div></div><div class="row-meta">${stagePill(x.stage)}</div></li>`);
+    });
+    const seen = {};
+    contacts.filter(c => !isTest(c)).forEach(c => { const k = (c.name || '').trim().toLowerCase(); if (k) (seen[k] = seen[k] || []).push(c); });
+    contacts.filter(c => !isTest(c)).forEach(c => {
+      const probs = [];
+      if (!(c.name || '').trim()) probs.push('no person name');
+      if (!(c.email || '').trim() && !(c.phone || '').trim() && !(c.mobile || '').trim()) probs.push('no email or phone');
+      const k = (c.name || '').trim().toLowerCase(); if (k && seen[k].length > 1) probs.push(`same name on ${seen[k].length} contacts`);
+      if (probs.length) fix.push(`<li class="row" data-contact="${c.id}"><div class="row-main"><div class="row-title">${esc(c.company || c.name || 'Contact')}</div><div class="row-sub">${esc(c.name || '')}${c.name ? ' · ' : ''}${probs.join(' · ')}</div></div><div class="row-meta"><span class="pill">Contact</span></div></li>`);
+    });
     $('#view').innerHTML = `
       <div class="kpis">
         <div class="kpi ${overdue.length ? 'alert' : ''}"><div class="label">Overdue follow-ups</div><div class="value num">${overdue.length}</div></div>
@@ -623,7 +640,8 @@
           <ul class="list">${tasks || '<li class="empty">No follow-ups. You are caught up.</li>'}</ul></div>
         <div class="panel"><div class="panel-head"><h2>Open proposals</h2><span class="count">${proposals.length}</span></div>
           <ul class="list">${proposals.map(x => { const c = contactOf(x); return `<li class="row" data-deal="${x.id}"><div class="row-main"><div class="row-title">${esc(c.company)}</div><div class="row-sub">${esc(x.title)}</div></div><div class="row-meta"><div class="num"><b>${money(x.value)}</b></div>${stagePill(x.stage)}</div></li>`; }).join('') || '<li class="empty">No open proposals.</li>'}</ul></div>
-      </div>`;
+      </div>
+      ${fix.length ? `<details class="panel cleanup"><summary class="panel-head"><h2>Needs cleanup</h2><span class="count">${fix.length}</span></summary><p class="cleanup-note">Fill these in so totals, reminders and emails are right. Tap a row to open it.</p><ul class="list">${fix.join('')}</ul></details>` : ''}`;
   }
 
   function renderPipeline() {
@@ -831,6 +849,7 @@
 
   function render() {
     document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('active', b.dataset.view === view));
+    { const mb = $('#navMore'); const main = document.querySelector(`.nav button[data-view="${view}"]`); if (mb) mb.classList.toggle('active', !!main && !main.hasAttribute('data-main')); }
     $('#viewTitle').textContent = { today: 'Today', pipeline: 'Pipeline', contacts: 'Contacts', applicants: 'Applicants', assistant: 'Sales Assistant', reports: 'Reports', calendar: 'Calendar', invoices: 'Invoices', alertforms: 'Alert Forms', startupforms: 'Start-Up Forms', ratings: 'Ratings', daily: 'Daily Report' }[view];
     ({ today: renderToday, pipeline: renderPipeline, contacts: renderContacts, applicants: renderApplicants, assistant: renderAssistant, reports: renderReports, calendar: renderCalendar, invoices: renderInvoices, alertforms: renderAlertForms, startupforms: renderStartUpForms, ratings: renderRatings, daily: renderDaily })[view]();
   }
@@ -2881,6 +2900,16 @@
     if (b.dataset.view === 'contacts' && view !== 'contacts') { query = ''; contactsCompany = null; const s = $('#search'); if (s) s.value = ''; }
     view = b.dataset.view; render();
   });
+  { // phones: 4 main buttons plus More, which opens the rest of the menu grouped
+    const side = $('.sidebar'), mb = $('#navMore');
+    if (side && mb) {
+    const setMore = open => { side.classList.toggle('more-open', open); mb.setAttribute('aria-expanded', String(open)); mb.querySelector('span').textContent = open ? 'Close' : 'More'; };
+    mb.onclick = e => { e.stopPropagation(); setMore(!side.classList.contains('more-open')); };
+    document.querySelectorAll('.nav button').forEach(b => b.addEventListener('click', () => setMore(false)));
+    document.addEventListener('click', e => { if (side.classList.contains('more-open') && !side.contains(e.target)) setMore(false); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && side.classList.contains('more-open')) setMore(false); });
+    }
+  }
   $('#search').addEventListener('input', e => { query = e.target.value.trim().toLowerCase(); render(); });
   $('#newDeal').onclick = () => openDeal(null);
   $('#importTrello').onclick = openImport;
@@ -2990,7 +3019,8 @@
     if (error) return gateMsg(/rate|seconds/i.test(error.message) ? 'A reset email was just sent. Wait a minute and try again.' : error.message);
     gateMsg(`If ${email} is on the team, a reset link is on its way. Check your inbox and junk folder, open the link, then choose a new password. Nothing after 5 minutes? Ask Zoltan for a new one.`, true);
   };
-  $('#gateDemo').onclick = () => { $('#gate').hidden = true; render(); };
+  let demoChosen = false;
+  $('#gateDemo').onclick = () => { demoChosen = true; $('#gate').hidden = true; render(); };
   const refresh = () => { if (LIVE && $('#drawer').hidden && document.visibilityState === 'visible') loadAll().then(render).catch(() => {}); };
   document.addEventListener('visibilitychange', refresh);
   setInterval(refresh, 60000);
@@ -3053,6 +3083,6 @@
         if (recovery) gateMsg('That reset link has expired or was already used. Click Forgot password to get a new one.');
       }
     } catch (err) { console.error(err); }
-    $('#gate').hidden = false;
+    if (!demoChosen && !LIVE) $('#gate').hidden = false;
   })();
 })();
