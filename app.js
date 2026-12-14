@@ -5,7 +5,7 @@
   const DAY = 86400000;
   // Stage reminders: a deal with no update for this many days in its stage emails its owner (weekdays, 8 AM). Keep in step with STAGE_DAYS in supabase/functions/notify.
   const STAGE_DAYS = { 'New lead': 2, 'Contacted': 4, 'Site visit': 3, 'Proposal sent': 3, 'Negotiation': 5 };
-  const APP_VERSION = '20261210a'; // must match app.js?v= in index.html; used by the self-update check
+  const APP_VERSION = '20261214a'; // must match app.js?v= in index.html; used by the self-update check
   let TEAM = ['Zoltan', 'Motasim', 'Maham'];
   let CO = 'ForceVision', companyId = null, myCompanies = [], members = []; // signed in: the company being viewed and its team
   const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -216,7 +216,7 @@
   const note = (x, text, at, list = 'notes') => x[list].push(me ? { at: at || stamp(), text, by: me } : { at: at || stamp(), text });
   const ago = iso => { const m = Math.round((Date.now() - new Date(iso)) / 60000); if (m < 1) return 'just now'; if (m < 60) return `${m} min ago`; const h = Math.round(m / 60); if (h < 24) return `${h} hour${h === 1 ? '' : 's'} ago`; const n = Math.round(h / 24); return `${n} day${n === 1 ? '' : 's'} ago`; };
   // "(905) 555-1234 ext. 204": the extension is split off; the phone dialer gets it after a pause (comma).
-  const splitExt = ph => { const m = String(ph || '').match(/^(.*?)(?:\s*(?:ext\.?|extension|x|#)\s*(\d+))\s*$/i); return m ? [m[1], m[2]] : [String(ph || ''), '']; };
+  const splitExt = ph => { const m = String(ph || '').match(/^(.*?)(?:[\s,;]*(?:ext\.?|extension|x|#)[\s.:\-]*(\d+))\s*$/i); return m ? [m[1], m[2]] : [String(ph || ''), '']; };
   const telHref = ph => { const [n, x] = splitExt(ph); return 'tel:' + n.replace(/[^\d+]/g, '') + (x ? ',' + x : ''); };
   const mailHref = (to, subject, body) => `mailto:${encodeURIComponent(to || '').replace(/%40/g, '@')}?subject=${encodeURIComponent(subject || '')}&body=${encodeURIComponent(body || '')}`;
   const contactNums = c => [['office', c.phone], ['mobile', c.mobile]].filter(n => n[1]);
@@ -253,7 +253,7 @@
   // the marker text is kept as typed, so live formatting never mangles an extension.
   const splitExtTyping = v => {
     const s = String(v || '');
-    const m = s.match(/^(.*?)[\s,]*((?:ext\.?|extension|x|#)\s*\d*)\s*$/i);
+    const m = s.match(/^(.*?)[\s,]*((?:ext\.?|extension|x|#)[\s.:\-]*\d*)\s*$/i);
     if (!m || m[1].replace(/[^\d]/g, '').length < 7) return [s, ''];
     return [m[1], m[2]];
   };
