@@ -5,7 +5,7 @@
   const DAY = 86400000;
   // Stage reminders: a deal with no update for this many days in its stage emails its owner (weekdays, 8 AM). Keep in step with STAGE_DAYS in supabase/functions/notify.
   const STAGE_DAYS = { 'New lead': 2, 'Contacted': 4, 'Site visit': 3, 'Proposal sent': 3, 'Negotiation': 5 };
-  const APP_VERSION = '20261214a'; // must match app.js?v= in index.html; used by the self-update check
+  const APP_VERSION = '20261216a'; // must match app.js?v= in index.html; used by the self-update check
   let TEAM = ['Zoltan', 'Motasim', 'Maham'];
   let CO = 'ForceVision', companyId = null, myCompanies = [], members = []; // signed in: the company being viewed and its team
   const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -1495,7 +1495,7 @@
 
   const nameOf = email => teamNames[(email || '').toLowerCase()] || email;
   const stampLine = r => (r.createdAt || r.updatedBy) ? `<p class="draft-meta">${r.createdAt ? `Created ${fmtWhen(r.createdAt)}` : ''}${r.createdAt && r.updatedBy ? ' · ' : ''}${r.updatedBy ? `Last updated by ${esc(nameOf(r.updatedBy))}, ${fmtWhen(r.updatedAt)} (${ago(r.updatedAt)})` : ''}</p>` : '';
-  const emailNote = n => `<details><summary>${esc(n.text)}</summary><div class="email-meta">From ${esc(n.from || '')} · To ${esc((n.to || []).join(', '))}${n.cc && n.cc.length ? ` · Cc ${esc(n.cc.join(', '))}` : ''}</div><div class="email-body">${esc(n.body || '')}</div></details>`;
+  const emailNote = n => `<details><summary>${esc(n.text)}</summary><div class="email-meta">From ${esc(n.from || '')} · To ${esc((n.to || []).join(', '))}${n.cc && n.cc.length ? ` · Cc ${esc(n.cc.join(', '))}` : ''}${n.bcc && n.bcc.length ? ` · Bcc ${esc(n.bcc.join(', '))}` : ''}${typeof n.saved_to_sent === 'boolean' ? ` · Sent folder: ${n.saved_to_sent ? 'saved' : 'not saved'}` : ''}</div><div class="email-body">${esc(n.body || '')}</div></details>`;
   const noteList = list => `<ul class="notes">${list.map((n, i) => ({ ...n, i })).sort((a, b) => String(b.at).localeCompare(String(a.at)) || b.i - a.i).map(n => `<li${n.kind === 'email' ? ' class="note-email"' : ''}><div class="when">${fmtWhen(n.at)}${n.by ? ` · ${esc(n.by)}` : ''}</div>${n.kind === 'email' ? emailNote(n) : esc(n.text)}${n.rec && LIVE ? ` <button class="secondary rec-play" data-rec="${esc(n.rec)}">Play recording</button>` : ''}</li>`).join('') || '<li class="when">No notes yet.</li>'}</ul>`;
   // Every change to these fields is written to the activity notes with the time and who made it.
   function logChanges(x, v) {
@@ -1743,7 +1743,7 @@
     { name: 'Asad Kamal', email: 'asad.kamal@forcevision.ca' },
     { name: 'Zoltan Vitai', email: 'zoltan@forcevision.ca' }
   ];
-  function reviewEmail(m, c) {
+  const ZOLTAN_EMAIL = 'zoltan@forcevision.ca'; const ETHAN_EMAIL = 'ethan.blake@forcevision.ca'; const SUPPORT_EMAIL = 'support@forcevision.ca'; const uniqEmails = list => [...new Set(list.map(e => e.trim().toLowerCase()).filter(Boolean))]; function clientRecipients(from, toIn, ccIn = []) { const sender = from.toLowerCase(); const to = uniqEmails(toIn); const required = [ETHAN_EMAIL, SUPPORT_EMAIL, ...(sender === ETHAN_EMAIL ? [ZOLTAN_EMAIL] : [])]; const cc = uniqEmails([...ccIn, ...required]).filter(e => e !== sender && !to.includes(e)); const bcc = sender === ZOLTAN_EMAIL && !to.includes(sender) && !cc.includes(sender) ? [sender] : []; return { to, cc, bcc }; } function reviewEmail(m, c) {
     if (reviewOpen) return Promise.resolve(false);
     reviewOpen = true;
     return new Promise(resolve => {
@@ -1762,14 +1762,14 @@
       const toField = editable ? `<p style="margin:0 0 6px;font-size:14px"><b>To:</b> <input data-rv="to" type="text" style="font-size:14px;width:72%" value="${esc(m.to)}"></p>` : `<p style="margin:0 0 6px;font-size:14px"><b>To:</b> ${toLine}</p>`;
       const ccField = editable ? `<p style="margin:0 0 6px;font-size:14px"><b>Cc:</b> <input data-rv="cc" type="text" style="font-size:14px;width:72%" value="${esc(m.cc || '')}"></p>` : ccLine;
       const subjField = editable ? `<p style="margin:0 0 6px;font-size:14px"><b>Subject:</b> <input data-rv="subject" type="text" style="font-size:14px;width:72%" value="${esc(m.subject || '')}"></p>` : `<p style="margin:0 0 6px;font-size:14px"><b>Subject:</b> ${esc(m.subject || '')}</p>`;
-      wrap.innerHTML = `<div style="background:#fff;border-radius:12px;max-width:640px;width:100%;max-height:88vh;overflow:auto;padding:18px;box-shadow:0 12px 40px rgba(0,0,0,.25)"><p style="margin:0 0 12px;font-size:15px;font-weight:600;line-height:1.45">Review before it goes. Nothing is sent until you press Send it.</p>${toField}${fromField}${subjField}${ccField}${attLine}<div data-rv="bodybox" style="border:1px solid #dfe3e6;border-radius:8px;padding:12px;margin:10px 0 14px;overflow:auto">${body}</div><div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="secondary" data-rv="back">Back</button><button type="button" class="primary" data-rv="send">Send it</button></div></div>`;
+      wrap.innerHTML = `<div style="background:#fff;border-radius:12px;max-width:640px;width:100%;max-height:88vh;overflow:auto;padding:18px;box-shadow:0 12px 40px rgba(0,0,0,.25)"><p style="margin:0 0 12px;font-size:15px;font-weight:600;line-height:1.45">Review before it goes. Nothing is sent until you press Send it.</p>${toField}${fromField}${subjField}${ccField}${m.clientEmail ? '<p style="margin:0 0 6px;font-size:14px"><b>Bcc:</b> <input data-rv="bcc" type="text" value="' + esc(m.bcc || '') + '" readonly style="width:calc(100% - 80px);padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;font-size:14px;background:#f8fafc"></p>' : ''}${attLine}<div data-rv="bodybox" style="border:1px solid #dfe3e6;border-radius:8px;padding:12px;margin:10px 0 14px;overflow:auto">${body}</div><div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="secondary" data-rv="back">Back</button><button type="button" class="primary" data-rv="send">Send it</button></div></div>`;
       const done = val => { reviewOpen = false; document.removeEventListener('keydown', onKey); wrap.remove(); resolve(val); };
       const onKey = e => { if (e.key === 'Escape') done(false); };
       wrap.addEventListener('click', e => { if (e.target === wrap) done(false); });
       const fromSel = wrap.querySelector('[data-rv="from"]');
-      if (fromSel && m.ratingSend && m.htmlNoSig) {
+      if (fromSel) {
         const box = wrap.querySelector('[data-rv="bodybox"]');
-        fromSel.onchange = () => { box.innerHTML = fromSel.value.toLowerCase() === 'ethan.blake@forcevision.ca' ? m.htmlNoSig + '<p style="font-size:12.5px;color:#666;margin:10px 0 0">Ethan\'s signature is added when it sends.</p>' : body; };
+        fromSel.onchange = () => { if (m.clientEmail) { const ccEl = wrap.querySelector('[data-rv="cc"]'); const toEl = wrap.querySelector('[data-rv="to"]'); const bccEl = wrap.querySelector('[data-rv="bcc"]'); const extras = String(ccEl ? ccEl.value : (m.cc || '')).split(',').map(s => s.trim()).filter(a => a && ![ETHAN_EMAIL, SUPPORT_EMAIL, ZOLTAN_EMAIL].includes(a.toLowerCase())); const recip = clientRecipients(fromSel.value, String(toEl ? toEl.value : m.to).split(','), extras); if (ccEl) ccEl.value = recip.cc.join(', '); if (bccEl) bccEl.value = recip.bcc.join(', '); } if (m.ratingSend && m.htmlNoSig) box.innerHTML = fromSel.value.toLowerCase() === 'ethan.blake@forcevision.ca' ? m.htmlNoSig + '<p style="font-size:12.5px;color:#666;margin:10px 0 0">Ethan\'s signature is added when it sends.</p>' : body; };
       }
       wrap.querySelector('[data-rv="send"]').onclick = () => {
         if (!editable) return done(true);
@@ -1787,15 +1787,15 @@
   async function sendEmail(btn, x, c, m) {
     if (!m.to.trim()) { toast('Add who it goes to'); return null; }
     if (!m.subject) { toast('Add a subject'); return null; }
-    // Standing rule (Zoltan, Dec 9, 2026): support@ is copied on every
-    // email the CRM sends out, automatically. It is added here, before
-    // the review, so the review window shows the Cc line and nothing
-    // goes out without it being visible. Never duplicated, and never
-    // added when the email itself goes to support@.
-    const SUPPORT_CC = 'support@forcevision.ca';
-    if (!String(m.to).toLowerCase().includes(SUPPORT_CC)) {
-      const ccs = String(m.cc || '').split(',').map(s => s.trim()).filter(Boolean);
-      if (!ccs.some(a => a.toLowerCase() === SUPPORT_CC)) { ccs.push(SUPPORT_CC); m = { ...m, cc: ccs.join(', ') }; }
+    // Client email (deal/contact): required Cc/Bcc for the sender are
+    // added here, before the review, so the review shows Cc and Bcc.
+    // Company-only applicant mail keeps its Cc as typed, with no Bcc.
+    // Company-only applicant mail keeps its Cc as typed, with no Bcc.
+    // Never duplicated, and never added when already in To.
+    m = { ...m, clientEmail: !!(x || (c && c.id) || m.deal_id || m.contact_id) };
+    if (m.clientEmail) { const recip = clientRecipients(m.from_email || myEmail || FROM_CHOICES[0].email, String(m.to).split(','), String(m.cc || '').split(',')); m = { ...m, cc: recip.cc.join(', '), bcc: recip.bcc.join(', ') }; } else {
+      m = { ...m, bcc: '' }; // company-only applicant mail: Cc as typed, no Bcc
+      // The server applies the same recipient rule again; browser Bcc is display only.
     }
     const rv = await reviewEmail(m, c);
     if (!rv) return null;
@@ -1826,7 +1826,7 @@
       if (action === 'email' && !m.from_email && mailboxOk === false) { $('#mailConnect').hidden = false; $('#mb-pass').focus(); toast('Connect your mailbox first'); return null; }
       const label = btn.textContent; btn.disabled = true; btn.textContent = 'Sending…';
       try {
-        const { action: _act, fromLabel: _fromLabel, displayText: _displayText, displayHtml: _displayHtml, ratingSend: _ratingSend, textNoSig: _textNoSig, htmlNoSig: _htmlNoSig, ...payload } = m;
+        const { action: _act, fromLabel: _fromLabel, displayText: _displayText, displayHtml: _displayHtml, ratingSend: _ratingSend, textNoSig: _textNoSig, htmlNoSig: _htmlNoSig, clientEmail: _clientEmail, bcc: _bcc, ...payload } = m;
         const r = await callFn({ action, deal_id: x ? x.id : null, contact_id: c && c.id ? c.id : null, ...payload });
         if (r.error === 'connect') { mailboxOk = false; $('#mailConnect').hidden = false; $('#mb-pass').focus(); toast(r.message); return null; }
         mailboxOk = true; n = r.note;
