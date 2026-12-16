@@ -19,7 +19,7 @@ svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 .sidebar{background:var(--navy);color:#c9d3dd;display:flex;flex-direction:column;padding:18px 12px;position:sticky;top:0;height:calc(100vh - 29px)}
 .brand{display:flex;align-items:center;gap:10px;color:#fff;font-weight:500;font-size:15px;padding:4px 8px 20px}
 .brand b{font-weight:700}
-.brand-mark{width:22px;height:22px;border-radius:5px;background:var(--accent);box-shadow:inset 0 0 0 5px var(--navy-2)}
+.brand-mark{width:22px;height:22px;flex:none;border-radius:5px;background:#000 url("icon-192.png") center/cover no-repeat}
 .nav{display:flex;flex-direction:column;gap:2px}
 .nav button{display:flex;align-items:center;gap:10px;background:none;border:0;color:inherit;padding:9px 10px;border-radius:8px;text-align:left;font-weight:500}
 .nav button:hover{background:var(--navy-2);color:#fff}
