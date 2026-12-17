@@ -5,7 +5,7 @@
   const DAY = 86400000;
   // Stage reminders: a deal with no update for this many days in its stage emails its owner (weekdays, 8 AM). Keep in step with STAGE_DAYS in supabase/functions/notify.
   const STAGE_DAYS = { 'New lead': 2, 'Contacted': 4, 'Site visit': 3, 'Proposal sent': 3, 'Negotiation': 5 };
-  const APP_VERSION = '20261216g'; // must match app.js?v= in index.html; used by the self-update check
+  const APP_VERSION = '20261216h'; // must match app.js?v= in index.html; used by the self-update check
   let TEAM = ['Zoltan', 'Motasim', 'Maham'];
   let CO = 'ForceVision', companyId = null, myCompanies = [], members = []; // signed in: the company being viewed and its team
   const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -686,7 +686,7 @@ const contactNoQuery = q => { const s = String(q || '').trim().toLowerCase().rep
     return `<tr data-contact="${c.id}"><td><b>${esc(c.company)}</b></td><td>${esc(c.name)}${contactNoTag(c.id)}${c.decisionMaker ? ' <span class="pill">Decision maker</span>' : ''}</td><td class="hide-sm">${esc(c.title)}</td><td class="hide-sm num">${esc(dispPhone(c))}</td><td class="num">${open.length} · ${money(open.reduce((s, x) => s + x.value, 0))}</td></tr>`;
   }
   function contactsTable(list, emptyHtml) {
-    return `<div class="table-wrap"><table><thead><tr><th>Company</th><th>Contact</th><th class="hide-sm">Title</th><th class="hide-sm">Phone</th><th>Open deals</th></tr></thead>
+    return `<div class="table-wrap"><table class="contacts-table"><thead><tr><th>Company</th><th>Contact</th><th class="hide-sm">Title</th><th class="hide-sm">Phone</th><th>Open deals</th></tr></thead>
       <tbody>${list.map(contactRow).join('') || `<tr><td colspan="5" class="empty">${emptyHtml}</td></tr>`}</tbody></table></div>`;
   }
   function renderContacts() {
@@ -713,7 +713,7 @@ const contactNoQuery = q => { const s = String(q || '').trim().toLowerCase().rep
       const keys = [...groups.keys()].sort((a, b) => a === '' ? 1 : b === '' ? -1 : a.localeCompare(b, undefined, { sensitivity: 'base' }));
       const openFor = list => { const ds = deals.filter(x => OPEN.includes(x.stage) && !x.archived && list.some(c => c.id === x.contactId)); return `${ds.length} · ${money(ds.reduce((s, x) => s + x.value, 0))}`; };
       $('#view').innerHTML = `<div class="toolbar"><p>${keys.length} ${keys.length === 1 ? 'company' : 'companies'} · ${contacts.length} contacts</p><div class="toolbar-actions"><button class="secondary" id="importTrello2">Import from Trello</button><button class="secondary" id="newContact">+ New contact</button></div></div>
-        <div class="table-wrap"><table><thead><tr><th>Company</th><th>People</th><th>Open deals</th></tr></thead>
+        <div class="table-wrap"><table class="company-table"><thead><tr><th>Company</th><th>People</th><th>Open deals</th></tr></thead>
         <tbody>${keys.map(k => `<tr data-company="${esc(k)}"><td><b>${esc(companyLabel(k))}</b>${groups.get(k).length === 1 ? contactNoTag(groups.get(k)[0].id) : ''}</td><td class="num">${groups.get(k).length}</td><td class="num">${openFor(groups.get(k))}</td></tr>`).join('') || '<tr><td colspan="3" class="empty">No contacts yet.</td></tr>'}</tbody></table></div>`;
       $('#newContact').onclick = () => openContact(null);
       $('#importTrello2').onclick = openImport;
