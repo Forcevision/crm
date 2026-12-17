@@ -5,7 +5,7 @@
   const DAY = 86400000;
   // Stage reminders: a deal with no update for this many days in its stage emails its owner (weekdays, 8 AM). Keep in step with STAGE_DAYS in supabase/functions/notify.
   const STAGE_DAYS = { 'New lead': 2, 'Contacted': 4, 'Site visit': 3, 'Proposal sent': 3, 'Negotiation': 5 };
-  const APP_VERSION = '20261216a'; // must match app.js?v= in index.html; used by the self-update check
+  const APP_VERSION = '20261216b'; // must match app.js?v= in index.html; used by the self-update check
   let TEAM = ['Zoltan', 'Motasim', 'Maham'];
   let CO = 'ForceVision', companyId = null, myCompanies = [], members = []; // signed in: the company being viewed and its team
   const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -73,6 +73,9 @@
   const money = n => '$' + Math.round(n || 0).toLocaleString('en-CA');
   const money2 = n => (n < 0 ? '-$' : '$') + Math.abs(n || 0).toLocaleString('en-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const contactOf = deal => contacts.find(c => c.id === deal.contactId) || {};
+const contactNo = id => { const n = Number(id); return Number.isInteger(n) && n > 0 ? 'C-' + String(n).padStart(3, '0') : ''; };
+const contactNoTag = id => contactNo(id) ? ' <span class="muted" style="white-space:nowrap">' + contactNo(id) + '</span>' : '';
+const contactNoQuery = q => { const s = String(q || '').trim().toLowerCase().replace('-', ''); return s.startsWith('c') && s.length > 1 && [...s.slice(1)].every(ch => ch >= '0' && ch <= '9') ? Number(s.slice(1)) : null; };
   const daysFrom = iso => iso ? Math.round((new Date(iso + 'T00:00:00') - today) / DAY) : null;
   const fmtDate = iso => iso ? new Date(iso + 'T00:00:00').toLocaleDateString('en-CA', { month: 'short', day: 'numeric' }) : '—';
   // Date and time for notes and changes. Older notes saved with a date only still show just the date.
@@ -582,7 +585,7 @@
     if (who !== 'all' && deal.owner !== who) return false;
     if (!query) return true;
     const c = contactOf(deal);
-    return [deal.title, deal.site, deal.needs, c.company, c.name].join(' ').toLowerCase().includes(query);
+    const cno = contactNoQuery(query); if (cno !== null) return Number(c.id) === cno; return [deal.title, deal.site, deal.needs, c.company, c.name].join(' ').toLowerCase().includes(query);
   };
 
   // ---------- Views ----------
@@ -599,7 +602,7 @@
       const c = contactOf(x);
       return `<li class="row" data-deal="${x.id}">
         <button class="check" data-done="${x.id}" aria-label="Mark follow-up done" title="Mark done"></button>
-        <div class="row-main"><div class="row-title">${esc(x.nextAction)}</div><div class="row-sub">${esc(c.company)} · ${esc(c.name)}${who === 'all' && x.owner ? ` · ${esc(x.owner)}` : ''}</div></div>
+        <div class="row-main"><div class="row-title">${esc(x.nextAction)}</div><div class="row-sub">${esc(c.company)} · ${esc(c.name)}${contactNoTag(c.id)}${who === 'all' && x.owner ? ` · ${esc(x.owner)}` : ''}</div></div>
         <div class="row-meta">${duePill(x)}</div></li>`;
     };
     const group = (label, items) => items.length ? `<div class="section-label">${label} · ${items.length}</div>${items.map(taskRow).join('')}` : '';
@@ -613,8 +616,8 @@
     const fix = [];
     open.filter(x => !isTest(contactOf(x))).forEach(x => {
       const c = contactOf(x), name = esc(c.company || x.title);
-      if (!x.value) fix.push(`<li class="row" data-deal="${x.id}"><div class="row-main"><div class="row-title">${name}</div><div class="row-sub">${esc(x.title)} · no deal value</div></div><div class="row-meta">${stagePill(x.stage)}</div></li>`);
-      if (!x.followUp) fix.push(`<li class="row" data-deal="${x.id}"><div class="row-main"><div class="row-title">${name}</div><div class="row-sub">${esc(x.title)} · no follow-up date</div></div><div class="row-meta">${stagePill(x.stage)}</div></li>`);
+      if (!x.value) fix.push(`<li class="row" data-deal="${x.id}"><div class="row-main"><div class="row-title">${name}${contactNoTag(c.id)}</div><div class="row-sub">${esc(x.title)} · no deal value</div></div><div class="row-meta">${stagePill(x.stage)}</div></li>`);
+      if (!x.followUp) fix.push(`<li class="row" data-deal="${x.id}"><div class="row-main"><div class="row-title">${name}${contactNoTag(c.id)}</div><div class="row-sub">${esc(x.title)} · no follow-up date</div></div><div class="row-meta">${stagePill(x.stage)}</div></li>`);
     });
     const seen = {};
     contacts.filter(c => !isTest(c)).forEach(c => { const k = (c.name || '').trim().toLowerCase(); if (k) (seen[k] = seen[k] || []).push(c); });
@@ -623,7 +626,7 @@
       if (!(c.name || '').trim()) probs.push('no person name');
       if (!(c.email || '').trim() && !(c.phone || '').trim() && !(c.mobile || '').trim()) probs.push('no email or phone');
       const k = (c.name || '').trim().toLowerCase(); if (k && seen[k].length > 1) probs.push(`same name on ${seen[k].length} contacts`);
-      if (probs.length) fix.push(`<li class="row" data-contact="${c.id}"><div class="row-main"><div class="row-title">${esc(c.company || c.name || 'Contact')}</div><div class="row-sub">${esc(c.name || '')}${c.name ? ' · ' : ''}${probs.join(' · ')}</div></div><div class="row-meta"><span class="pill">Contact</span></div></li>`);
+      if (probs.length) fix.push(`<li class="row" data-contact="${c.id}"><div class="row-main"><div class="row-title">${esc(c.company || c.name || 'Contact')}${contactNoTag(c.id)}</div><div class="row-sub">${esc(c.name || '')}${c.name ? ' · ' : ''}${probs.join(' · ')}</div></div><div class="row-meta"><span class="pill">Contact</span></div></li>`);
     });
     $('#view').innerHTML = `
       <div class="kpis">
@@ -639,14 +642,14 @@
         <div class="panel"><div class="panel-head"><h2>Who needs attention</h2><span class="count">${overdue.length + due.length + upcoming.length} tasks</span></div>
           <ul class="list">${tasks || '<li class="empty">No follow-ups. You are caught up.</li>'}</ul></div>
         <div class="panel"><div class="panel-head"><h2>Open proposals</h2><span class="count">${proposals.length}</span></div>
-          <ul class="list">${proposals.map(x => { const c = contactOf(x); return `<li class="row" data-deal="${x.id}"><div class="row-main"><div class="row-title">${esc(c.company)}</div><div class="row-sub">${esc(x.title)}</div></div><div class="row-meta"><div class="num"><b>${money(x.value)}</b></div>${stagePill(x.stage)}</div></li>`; }).join('') || '<li class="empty">No open proposals.</li>'}</ul></div>
+          <ul class="list">${proposals.map(x => { const c = contactOf(x); return `<li class="row" data-deal="${x.id}"><div class="row-main"><div class="row-title">${esc(c.company)}${contactNoTag(c.id)}</div><div class="row-sub">${esc(x.title)}</div></div><div class="row-meta"><div class="num"><b>${money(x.value)}</b></div>${stagePill(x.stage)}</div></li>`; }).join('') || '<li class="empty">No open proposals.</li>'}</ul></div>
       </div>
       ${fix.length ? `<details class="panel cleanup"><summary class="panel-head"><h2>Needs cleanup</h2><span class="count">${fix.length}</span></summary><p class="cleanup-note">Fill these in so totals, reminders and emails are right. Tap a row to open it.</p><ul class="list">${fix.join('')}</ul></details>` : ''}`;
   }
 
   function renderPipeline() {
     const archivedList = deals.filter(x => x.archived && matchesAny(x));
-    const card = x => { const c = contactOf(x); return `<div class="card" draggable="true" data-deal="${x.id}"><div class="card-title">${esc(c.company)}</div><div class="card-sub">${esc(x.title)}</div><div class="card-foot"><span class="card-value num">${money(x.value)}</span>${ownerChip(x)}${x.archived ? '' : duePill(x)}</div></div>`; };
+    const card = x => { const c = contactOf(x); return `<div class="card" draggable="true" data-deal="${x.id}"><div class="card-title">${esc(c.company)}${contactNoTag(c.id)}</div><div class="card-sub">${esc(x.title)}</div><div class="card-foot"><span class="card-value num">${money(x.value)}</span>${ownerChip(x)}${x.archived ? '' : duePill(x)}</div></div>`; };
     const archCol = showArchived ? `<div class="col col-archived"><div class="col-head"><h3>Archived <span>· ${archivedList.length}</span></h3></div>${archivedList.map(card).join('') || '<p class="import-note">Nothing archived.</p>'}</div>` : '';
     $('#view').innerHTML = `<div class="board-tools"><label class="arch-toggle"><input type="checkbox" id="showArch" ${showArchived ? 'checked' : ''}> Show archived (${archivedList.length})</label></div><div class="board">${STAGES.map(stage => {
       const items = deals.filter(x => x.stage === stage && matches(x));
@@ -680,7 +683,7 @@
   const companyLabel = key => key === '' ? 'No company' : key;
   function contactRow(c) {
     const open = deals.filter(x => x.contactId === c.id && OPEN.includes(x.stage) && !x.archived);
-    return `<tr data-contact="${c.id}"><td><b>${esc(c.company)}</b></td><td>${esc(c.name)}${c.decisionMaker ? ' <span class="pill">Decision maker</span>' : ''}</td><td class="hide-sm">${esc(c.title)}</td><td class="hide-sm num">${esc(dispPhone(c))}</td><td class="num">${open.length} · ${money(open.reduce((s, x) => s + x.value, 0))}</td></tr>`;
+    return `<tr data-contact="${c.id}"><td><b>${esc(c.company)}</b></td><td>${esc(c.name)}${contactNoTag(c.id)}${c.decisionMaker ? ' <span class="pill">Decision maker</span>' : ''}</td><td class="hide-sm">${esc(c.title)}</td><td class="hide-sm num">${esc(dispPhone(c))}</td><td class="num">${open.length} · ${money(open.reduce((s, x) => s + x.value, 0))}</td></tr>`;
   }
   function contactsTable(list, emptyHtml) {
     return `<div class="table-wrap"><table><thead><tr><th>Company</th><th>Contact</th><th class="hide-sm">Title</th><th class="hide-sm">Phone</th><th>Open deals</th></tr></thead>
@@ -693,7 +696,7 @@
     // Searching finds people directly, across every company: the flat list,
     // exactly as before, with no need to open a company first.
     if (query) {
-      const list = contacts.filter(c => [c.company, c.name, c.email, c.title, c.phone, c.mobile].join(' ').toLowerCase().includes(query));
+      const cno = contactNoQuery(query); const list = contacts.filter(c => cno !== null ? Number(c.id) === cno : [c.company, c.name, c.email, c.title, c.phone, c.mobile].join(' ').toLowerCase().includes(query));
       $('#view').innerHTML = `<div class="toolbar"><p>${list.length} of ${contacts.length} contacts</p><div class="toolbar-actions"><button class="secondary" id="importTrello2">Import from Trello</button><button class="secondary" id="newContact">+ New contact</button></div></div>
         ${contactsTable(list, contacts.length ? `No contacts match "${esc(query)}". <button class="secondary" id="clearContactSearch">Clear search</button>` : 'No contacts yet.')}`;
       $('#newContact').onclick = () => openContact(null);
@@ -776,7 +779,7 @@
             <div class="row-meta"><button class="secondary" data-draft="${o.x.id}">Draft follow-up</button></div></li>`; }).join('') || '<li class="empty">Nothing urgent today.</li>'}</ul></div>
         <div>
           <div class="panel"><div class="panel-head"><h2>Proposals waiting on a reply</h2><span class="count">${stale.length}</span></div>
-            <ul class="list">${stale.map(x => { const c = contactOf(x); return `<li class="row" data-deal="${x.id}"><div class="row-main"><div class="row-title">${esc(c.company)}</div><div class="row-sub">${esc(score(x).why.filter(w => /proposal/.test(w)).join('') || 'Waiting on reply')}</div></div><div class="row-meta num"><b>${money(x.value)}</b></div></li>`; }).join('') || '<li class="empty">None waiting.</li>'}</ul></div>
+            <ul class="list">${stale.map(x => { const c = contactOf(x); return `<li class="row" data-deal="${x.id}"><div class="row-main"><div class="row-title">${esc(c.company)}${contactNoTag(c.id)}</div><div class="row-sub">${esc(score(x).why.filter(w => /proposal/.test(w)).join('') || 'Waiting on reply')}</div></div><div class="row-meta num"><b>${money(x.value)}</b></div></li>`; }).join('') || '<li class="empty">None waiting.</li>'}</ul></div>
           <div class="panel" style="margin-top:20px"><div class="panel-head"><h2>Sales Assistant rules</h2></div>
             <div style="padding:12px 16px"><ul class="rules"><li>Reads your pipeline and drafts. Never sends email.</li><li>No price changes, deletions, or commitments to customers.</li><li>You approve every message before it goes out.</li><li>Prototype: drafts come from templates. AI writing comes in a later phase.</li></ul></div></div>
         </div>
@@ -844,7 +847,7 @@
           <ul class="list">${STAGES.map(st => { const a = live.filter(x => x.stage === st); return `<li class="rep-bar"><span class="rep-label">${esc(st)}</span><span class="rep-track"><span style="width:${Math.round(a.length / max * 100)}%"></span></span><span class="num rep-n">${a.length} · ${money(sum(a))}</span></li>`; }).join('')}</ul></div>
       </div>
       <div class="panel" style="margin-top:16px"><div class="panel-head"><h2>Stuck deals</h2><span class="count">${stuck.length}</span></div>
-        <ul class="list">${stuck.map(x => { const c = contactOf(x); return `<li class="row" data-deal="${x.id}"><div class="row-main"><div class="row-title">${esc(c.company || x.title)}</div><div class="row-sub">${esc(x.title)} · ${esc(x.owner || '')}${quiet(x) ? ` · no update in ${Math.floor((Date.now() - new Date(x.updatedAt)) / DAY)} days` : ''}</div></div><div class="row-meta">${duePill(x)}</div></li>`; }).join('') || '<li class="empty">Nothing stuck. Every open deal has a recent update and no follow-up is more than 3 days late.</li>'}</ul></div>`;
+        <ul class="list">${stuck.map(x => { const c = contactOf(x); return `<li class="row" data-deal="${x.id}"><div class="row-main"><div class="row-title">${esc(c.company || x.title)}${contactNoTag(c.id)}</div><div class="row-sub">${esc(x.title)} · ${esc(x.owner || '')}${quiet(x) ? ` · no update in ${Math.floor((Date.now() - new Date(x.updatedAt)) / DAY)} days` : ''}</div></div><div class="row-meta">${duePill(x)}</div></li>`; }).join('') || '<li class="empty">Nothing stuck. Every open deal has a recent update and no follow-up is more than 3 days late.</li>'}</ul></div>`;
   }
 
   function render() {
@@ -1519,7 +1522,7 @@
       ${!isNew && x.archived ? '<p class="arch-note">This deal is archived. It is hidden from Today, Pipeline and the Sales Assistant.</p>' : ''}
       ${isNew ? '' : (() => { if (!STAGE_DAYS[x.stage] || x.archived) return ''; const a = stageAge(x); const late = a.idle >= a.limit; return `<p class="stage-age${late ? ' late' : ''}">In ${esc(x.stage)} for ${a.inStage} day${a.inStage === 1 ? '' : 's'} · ${late ? `no update in ${a.idle} day${a.idle === 1 ? '' : 's'}, ${esc(x.owner || 'the owner')} gets an email reminder` : `reminder after ${a.limit} days with no update`}</p>`; })()}
       ${isNew ? '' : `<div class="stage-bar">${STAGES.map((s, i) => `<button data-stage="${s}" class="${s === x.stage ? 'current' : i < idx && idx < 5 ? 'done' : ''} ${s === 'Won' ? 'won' : s === 'Lost' ? 'lost' : ''}">${s}</button>`).join('')}</div>`}
-      ${isNew ? '' : stampLine(x)}
+      ${isNew ? '' : stampLine(x)}${contactNo(c.id) ? '<p class="muted">Contact no. ' + contactNo(c.id) + (c.name ? ' · ' + esc(c.name) : '') + '</p>' : ''}
       <form id="dealForm" class="fields">
         <div class="field full"><label for="f-title">Deal name</label><input id="f-title" name="title" required value="${esc(x.title)}"></div>
         <div class="field full"><label for="f-contact">Customer</label><select id="f-contact" name="contactId">${contacts.map(k => `<option value="${k.id}" ${k.id === x.contactId ? 'selected' : ''}>${esc(k.company)} — ${esc(k.name)}</option>`).join('')}</select></div>
@@ -2111,14 +2114,14 @@
     const [nf, nm, nl] = splitName(c);
     const [phMain, phExt] = splitExt(c.phone);
     const assoc = isNew ? [] : contacts.filter(k => k.id !== c.id && sameAccount(k.company, c.company));
-    const assocHtml = isNew ? '' : `<h3>Contacts at this company</h3><ul class="list">${assoc.map(k => `<li class="row" data-acontact="${k.id}"><div class="row-main"><div class="row-title">${esc(k.name || 'Unnamed contact')}</div><div class="row-sub">${esc([k.title, dispPhone(k)].filter(Boolean).join(' · '))}</div></div><div class="row-meta">${k.decisionMaker ? '<span class="pill">Decision maker</span>' : ''}</div></li>`).join('') || '<li class="empty">No other contacts at this company yet.</li>'}</ul><div class="actions"><button type="button" class="secondary" id="cAddAssoc">+ Add another contact at this company</button></div>`;
+    const assocHtml = isNew ? '' : `<h3>Contacts at this company</h3><ul class="list">${assoc.map(k => `<li class="row" data-acontact="${k.id}"><div class="row-main"><div class="row-title">${esc(k.name || 'Unnamed contact')}${contactNoTag(k.id)}</div><div class="row-sub">${esc([k.title, dispPhone(k)].filter(Boolean).join(' · '))}</div></div><div class="row-meta">${k.decisionMaker ? '<span class="pill">Decision maker</span>' : ''}</div></li>`).join('') || '<li class="empty">No other contacts at this company yet.</li>'}</ul><div class="actions"><button type="button" class="secondary" id="cAddAssoc">+ Add another contact at this company</button></div>`;
     // One clear action beside each field (existing contacts, stored value only): Call beside
     // a number, Email beside the email. They use the same data-call / data-compose hooks the
     // old button row used, so dialling, the tel: fallback and call-note logging are unchanged.
     const callBtn = (kind, num) => isNew || !num ? '' : phoneOn ? `<button type="button" class="secondary" data-call data-kind="${kind}" data-num="${esc(num)}">Call</button>` : `<a class="secondary btn-link" data-call data-kind="${kind}" href="${esc(telHref(num))}">Call</a>`;
     const beside = (btn, input) => btn ? `<div class="with-btn">${input}${btn}</div>` : input;
     openDrawer(isNew ? 'New contact' : c.company, `
-      ${isNew ? '' : stampLine(c)}
+      ${isNew ? '<p class="muted">Contact number assigned on save.</p>' : '<p class="muted">Contact no. ' + contactNo(c.id) + '</p>' + stampLine(c)}
       <form id="contactForm" class="fields">
         <div class="field full"><label for="c-company">Company</label><input id="c-company" name="company" required value="${esc(c.company)}"></div>
         <div class="field"><label for="c-firstname">First name</label><input id="c-firstname" name="firstName" value="${esc(nf)}"></div>
@@ -2814,8 +2817,8 @@
     a.download = name; document.body.appendChild(a); a.click(); a.remove();
     toast(`Exported ${name}`);
   }
-  $('#exportOpps').onclick = () => download(`forcevision-deals${LIVE ? '' : '-sample'}.csv`, csv([['Deal', 'Assigned to', 'Company', 'Contact', 'Stage', 'Value CAD', 'Next action', 'Follow-up', 'Site', 'Requirements', 'Proposal'], ...deals.map(x => { const c = contactOf(x); return [x.title, x.owner, c.company, c.name, x.stage, x.value, x.nextAction, x.followUp, x.site, x.needs, x.proposal]; })]));
-  $('#exportContacts').onclick = () => download(`forcevision-contacts${LIVE ? '' : '-sample'}.csv`, csv([['Company', 'Name', 'First name', 'Middle name', 'Last name', 'Title', 'Email', 'Office phone', 'Mobile', 'Decision maker', 'Address', 'Notes'], ...contacts.map(c => { const [cf, cm, cl] = splitName(c); return [c.company, c.name, cf, cm, cl, c.title, c.email, dispPhone(c), fmtPhone(c.mobile || ''), c.decisionMaker ? 'Yes' : '', fullAddress(c), (c.log && c.log.length ? c.log.map(n => `${fmtWhen(n.at)}${n.by ? ` ${n.by}` : ''}: ${n.text}`).join(' | ') : c.notes)]; })]));
+  $('#exportOpps').onclick = () => download(`forcevision-deals${LIVE ? '' : '-sample'}.csv`, csv([['Deal', 'Assigned to', 'Company', 'Contact', 'Contact no.', 'Stage', 'Value CAD', 'Next action', 'Follow-up', 'Site', 'Requirements', 'Proposal'], ...deals.map(x => { const c = contactOf(x); return [x.title, x.owner, c.company, c.name, contactNo(c.id), x.stage, x.value, x.nextAction, x.followUp, x.site, x.needs, x.proposal]; })]));
+  $('#exportContacts').onclick = () => download(`forcevision-contacts${LIVE ? '' : '-sample'}.csv`, csv([['Contact no.', 'Company', 'Name', 'First name', 'Middle name', 'Last name', 'Title', 'Email', 'Office phone', 'Mobile', 'Decision maker', 'Address', 'Notes'], ...contacts.map(c => { const [cf, cm, cl] = splitName(c); return [contactNo(c.id), c.company, c.name, cf, cm, cl, c.title, c.email, dispPhone(c), fmtPhone(c.mobile || ''), c.decisionMaker ? 'Yes' : '', fullAddress(c), (c.log && c.log.length ? c.log.map(n => `${fmtWhen(n.at)}${n.by ? ` ${n.by}` : ''}: ${n.text}`).join(' | ') : c.notes)]; })]));
 
   // ---------- Trello import (prototype: board JSON export, in memory, preview before saving) ----------
   const guessStage = name => {
