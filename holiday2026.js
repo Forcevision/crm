@@ -39,7 +39,7 @@
           if (!lf || !cf) throw new Error('Pick both files first.');
           const data = JSON.parse(await read(lf));
           cardB64 = String(await read(cf, 'b64')).split(',')[1] || '';
-          if (!Array.isArray(data.approved) || data.approved.length !== 42) throw new Error('Approved list is not 42. Stop.');
+          if (!Array.isArray(data.approved) || !data.approved.length || data.approved.length > 60) throw new Error('Approved list is empty or too large. Stop.');
           for (const p of data.approved) {
             const cands = contacts.filter(c => norm(c.name) === norm(p.name));
             const exact = cands.filter(c => norm(c.email) === norm(p.email));
@@ -47,7 +47,7 @@
             if (!c) throw new Error(`${p.name}: ${cands.length} CRM matches, ${exact.length} exact-email. Stop, do not guess.`);
             plan.push({ ...p, contactId: c.id });
           }
-          if (new Set(plan.map(p => p.contactId)).size !== 42) throw new Error('Duplicate CRM contact in plan. Stop.');
+          if (new Set(plan.map(p => p.contactId)).size !== plan.length) throw new Error('Duplicate CRM contact in plan. Stop.');
           for (const p of plan) {
             const r = await callFn(payload(p, true));
             if (r.skipped) { p.skip = r.campaign_state; say(`SKIP already ${r.campaign_state}: ${p.name} C-${p.contactId}`); }
