@@ -5,7 +5,7 @@
   const DAY = 86400000;
   // Stage reminders: a deal with no update for this many days in its stage emails its owner (weekdays, 8 AM). Keep in step with STAGE_DAYS in supabase/functions/notify.
   const STAGE_DAYS = { 'New lead': 2, 'Contacted': 4, 'Site visit': 3, 'Proposal sent': 3, 'Negotiation': 5 };
-  const APP_VERSION = '20261218a'; // must match app.js?v= in index.html; used by the self-update check
+  const APP_VERSION = '20261218b'; // must match app.js?v= in index.html; used by the self-update check
   let TEAM = ['Zoltan', 'Motasim', 'Maham'];
   let CO = 'ForceVision', companyId = null, myCompanies = [], members = []; // signed in: the company being viewed and its team
   const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -1820,12 +1820,14 @@ const contactNoQuery = q => { const s = String(q || '').trim().toLowerCase().rep
   const composeBox = c => !c.email ? '' : `<div id="mailBox" class="log-call" hidden>
       ${connectBox()}
       <div id="mailForm" class="mail-form">
-        <p class="draft-meta">${LIVE ? `Sends from ${esc(myEmail)}. It is saved in the notes so the team can see it.` : 'Demo: nothing is really sent. The email is only added to the notes.'}</p>
+        <p class="draft-meta">${LIVE ? 'Pick who it sends from. The signature follows the sender. It is saved in the notes so the team can see it.' : 'Demo: nothing is really sent. The email is only added to the notes.'}</p>
+        <div class="field full"><label for="m-from">From</label><select id="m-from">${[{ name: me || 'Me', email: myEmail || '' }, { name: 'Ethan Blake', email: 'ethan.blake@forcevision.ca' }, { name: 'Support', email: 'support@forcevision.ca' }].filter((o, i, a) => o.email && a.findIndex(t => t.email.toLowerCase() === o.email.toLowerCase()) === i).map(o => `<option value="${esc(o.email)}">${esc(o.name)} &lt;${esc(o.email)}&gt;</option>`).join('')}</select></div>
         <div class="field full"><label for="m-to">To</label><input id="m-to" value="${esc(c.email)}"></div>
         <div class="field full"><label for="m-cc">Cc (optional)</label><input id="m-cc" placeholder="Separate addresses with commas"></div>
         <div class="field full"><label for="m-subject">Subject</label><input id="m-subject"></div>
         <div class="field full"><label for="m-body">Message</label><textarea id="m-body" style="min-height:200px">${esc(`${firstName(c) ? `Hi ${firstName(c)},` : 'Hello,'}\n\n`)}</textarea></div>
-        <div class="field full"><label class="inline-check"><input type="checkbox" id="m-usesig" checked> Add my signature</label><div class="sig-preview" id="sigPreview">${sigHtml()}</div></div>
+        <div class="field full"><label class="inline-check"><input type="checkbox" id="m-usesig" checked> Add the sender's signature</label><div class="sig-preview" id="sigPreview">${sigHtml()}</div></div>
+        <div class="field full"><label class="inline-check"><input type="checkbox" id="m-track"> Track opens</label></div>
         ${attachBox('m')}
         <div class="actions"><button class="primary" id="mSend">Send email</button><a class="secondary btn-link" id="mApp" href="#">Use my email app instead (not tracked)</a><button class="secondary" id="mSigBtn">My signature</button></div>
         <div id="sigBox" class="log-call" hidden>
@@ -1867,7 +1869,32 @@ const contactNoQuery = q => { const s = String(q || '').trim().toLowerCase().rep
     { name: 'Asad Kamal', email: 'asad.kamal@forcevision.ca' },
     { name: 'Zoltan Vitai', email: 'zoltan@forcevision.ca' }
   ];
-  const ZOLTAN_EMAIL = 'zoltan@forcevision.ca'; const ETHAN_EMAIL = 'ethan.blake@forcevision.ca'; const SUPPORT_EMAIL = 'support@forcevision.ca'; const uniqEmails = list => [...new Set(list.map(e => e.trim().toLowerCase()).filter(Boolean))]; function clientRecipients(from, toIn, ccIn = []) { const sender = from.toLowerCase(); const to = uniqEmails(toIn); const required = [ETHAN_EMAIL, SUPPORT_EMAIL, ...(sender === ETHAN_EMAIL ? [ZOLTAN_EMAIL] : [])]; const cc = uniqEmails([...ccIn, ...required]).filter(e => e !== sender && !to.includes(e)); const bcc = sender === ZOLTAN_EMAIL && !to.includes(sender) && !cc.includes(sender) ? [sender] : []; return { to, cc, bcc }; } function reviewEmail(m, c) {
+  const ZOLTAN_EMAIL = 'zoltan@forcevision.ca'; const ETHAN_EMAIL = 'ethan.blake@forcevision.ca'; const SUPPORT_EMAIL = 'support@forcevision.ca';
+  // Ethan's canonical signature (same words as the proposal send uses), so a
+  // client email sent as Ethan carries Ethan's signature, never the signed-in
+  // user's. swapSigForSender trades the signatures in the body to match the
+  // chosen From before the review and again after it.
+  const FV_ETHAN_SIG_TEXT = 'Ethan Blake\nExecutive Assistant to the Owner | ForceVision\n2390 Prospect St, Burlington, ON L7R 2A8\nT: (289) 288-3954 | E: ethan.blake@forcevision.ca\nwww.forcevision.ca\nConstant Vigilance. Asset Protection.';
+  const FV_ETHAN_SIG_HTML = `<div style="font-family: 'Times New Roman', Times, serif; font-size: 10pt; color: #000000; line-height: 1.2"><img style="max-width: 160px; height: auto; display: block; margin: 2px 0" src="https://forcevision-box-2.tail5f6771.ts.net:8443/fv-open/logo-email-e88828.png" alt="ForceVision" />
+<div style="border-top: 2px solid #E88828; margin: 3px 0 0; font-size: 2px; line-height: 2px;">&nbsp;</div>
+<strong style="font-size: 12pt">Ethan Blake</strong><br /><span style="color: #E88828"><strong>EXECUTIVE ASSISTANT TO THE OWNER | FORCEVISION</strong></span>
+<div style="margin-top: 2px"><span style="color: #E88828">•</span> 2390 Prospect St. Burlington On. L7R 2A8<br /><span style="color: #E88828">•</span> T: (289) 288-3954 | E: ethan.blake@forcevision.ca<br /><span style="color: #E88828">•</span> <span style="color: #E88828">www.forcevision.ca</span></div>
+<div style="color: #808080; margin-top: 2px"><em>Constant Vigilance. Asset Protection.</em></div>
+<div style="margin-top: 2px"><a href="https://forcevision.ca" style="text-decoration: none"><strong style="color: #C00000">24/7 AI Monitoring</strong> <span style="color: #333333; font-size: 9pt">by ForceVision</span></a></div>
+<div style="border-top: 1px dashed #808080; margin: 4px 0; font-size: 0; line-height: 0"></div>
+<span style="font-size: 8pt; color: #808080"><strong>CONFIDENTIALITY &amp; SECURITY NOTICE:</strong> This email and any attachments are intended solely for the named recipient(s) and may contain confidential, proprietary, personal, or security-sensitive information. Unauthorized access, use, copying, or disclosure is prohibited. If you received this email in error, please notify the sender immediately and delete the message and attachments without retaining or distributing copies.</span></div>`;
+  const swapSigForSender = (m, fromEmail) => {
+    const fe = String(fromEmail || '').toLowerCase();
+    let text = m.text, html = m.html;
+    if (fe === ETHAN_EMAIL) {
+      if (text && sigText() && text.includes(sigText())) text = text.replace(sigText(), FV_ETHAN_SIG_TEXT);
+      if (html && sigHtml() && html.includes(sigHtml())) html = html.replace(sigHtml(), FV_ETHAN_SIG_HTML);
+    } else if (fe && fe === (myEmail || '').toLowerCase()) {
+      if (text && text.includes(FV_ETHAN_SIG_TEXT)) text = text.replace(FV_ETHAN_SIG_TEXT, sigText());
+      if (html && html.includes(FV_ETHAN_SIG_HTML)) html = html.replace(FV_ETHAN_SIG_HTML, sigHtml());
+    }
+    return { ...m, text, html };
+  }; const uniqEmails = list => [...new Set(list.map(e => e.trim().toLowerCase()).filter(Boolean))]; function clientRecipients(from, toIn, ccIn = []) { const sender = from.toLowerCase(); const to = uniqEmails(toIn); const required = [ETHAN_EMAIL, SUPPORT_EMAIL, ...(sender === ETHAN_EMAIL ? [ZOLTAN_EMAIL] : [])]; const cc = uniqEmails([...ccIn, ...required]).filter(e => e !== sender && !to.includes(e)); const bcc = sender === ZOLTAN_EMAIL && !to.includes(sender) && !cc.includes(sender) ? [sender] : []; return { to, cc, bcc }; } function reviewEmail(m, c) {
     if (reviewOpen) return Promise.resolve(false);
     reviewOpen = true;
     return new Promise(resolve => {
@@ -1882,7 +1909,7 @@ const contactNoQuery = q => { const s = String(q || '').trim().toLowerCase().rep
       const body = m.displayHtml ? m.displayHtml : (m.html ? m.html : bodyHtml(m.displayText || m.text || ''));
       const myOpt = { name: me || 'You', email: myEmail || '' };
       const choices = [myOpt, ...FROM_CHOICES.filter(f => f.email.toLowerCase() !== (myEmail || '').toLowerCase())];
-      const fromField = editable ? `<p style="margin:0 0 6px;font-size:14px"><b>From:</b> <select data-rv="from" style="font-size:14px;max-width:100%">${choices.map(f => `<option value="${esc(f.email)}" ${f.email === myOpt.email ? 'selected' : ''}>${esc(f.name)} &lt;${esc(f.email)}&gt;</option>`).join('')}</select></p><p style="margin:0 0 8px;font-size:12.5px;color:#666;line-height:1.4">Anyone on the team can send as themselves or as support@. Sending as another person is Zoltan's call. The body and signature stay as written below, so check they match the From you pick.</p>` : `<p style="margin:0 0 6px;font-size:14px"><b>From:</b> ${fromLine}</p>`;
+      const fromField = editable ? `<p style="margin:0 0 6px;font-size:14px"><b>From:</b> <select data-rv="from" style="font-size:14px;max-width:100%">${choices.map(f => `<option value="${esc(f.email)}" ${f.email.toLowerCase() === String(m.from_email || myOpt.email).toLowerCase() ? 'selected' : ''}>${esc(f.name)} &lt;${esc(f.email)}&gt;</option>`).join('')}</select></p><p style="margin:0 0 8px;font-size:12.5px;color:#666;line-height:1.4">Anyone on the team can send as themselves or as support@. Sending as another person is Zoltan's call. The body and signature stay as written below, so check they match the From you pick.</p>` : `<p style="margin:0 0 6px;font-size:14px"><b>From:</b> ${fromLine}</p>`;
       const toField = editable ? `<p style="margin:0 0 6px;font-size:14px"><b>To:</b> <input data-rv="to" type="text" style="font-size:14px;width:72%" value="${esc(m.to)}"></p>` : `<p style="margin:0 0 6px;font-size:14px"><b>To:</b> ${toLine}</p>`;
       const ccField = editable ? `<p style="margin:0 0 6px;font-size:14px"><b>Cc:</b> <input data-rv="cc" type="text" style="font-size:14px;width:72%" value="${esc(m.cc || '')}"></p>` : ccLine;
       const subjField = editable ? `<p style="margin:0 0 6px;font-size:14px"><b>Subject:</b> <input data-rv="subject" type="text" style="font-size:14px;width:72%" value="${esc(m.subject || '')}"></p>` : `<p style="margin:0 0 6px;font-size:14px"><b>Subject:</b> ${esc(m.subject || '')}</p>`;
@@ -1893,7 +1920,7 @@ const contactNoQuery = q => { const s = String(q || '').trim().toLowerCase().rep
       const fromSel = wrap.querySelector('[data-rv="from"]');
       if (fromSel) {
         const box = wrap.querySelector('[data-rv="bodybox"]');
-        fromSel.onchange = () => { if (m.clientEmail) { const ccEl = wrap.querySelector('[data-rv="cc"]'); const toEl = wrap.querySelector('[data-rv="to"]'); const bccEl = wrap.querySelector('[data-rv="bcc"]'); const extras = String(ccEl ? ccEl.value : (m.cc || '')).split(',').map(s => s.trim()).filter(a => a && ![ETHAN_EMAIL, SUPPORT_EMAIL, ZOLTAN_EMAIL].includes(a.toLowerCase())); const recip = clientRecipients(fromSel.value, String(toEl ? toEl.value : m.to).split(','), extras); if (ccEl) ccEl.value = recip.cc.join(', '); if (bccEl) bccEl.value = recip.bcc.join(', '); } if (m.ratingSend && m.htmlNoSig) box.innerHTML = fromSel.value.toLowerCase() === 'ethan.blake@forcevision.ca' ? m.htmlNoSig + '<p style="font-size:12.5px;color:#666;margin:10px 0 0">Ethan\'s signature is added when it sends.</p>' : body; };
+        fromSel.onchange = () => { if (m.clientEmail) { const ccEl = wrap.querySelector('[data-rv="cc"]'); const toEl = wrap.querySelector('[data-rv="to"]'); const bccEl = wrap.querySelector('[data-rv="bcc"]'); const extras = String(ccEl ? ccEl.value : (m.cc || '')).split(',').map(s => s.trim()).filter(a => a && ![ETHAN_EMAIL, SUPPORT_EMAIL, ZOLTAN_EMAIL].includes(a.toLowerCase())); const recip = clientRecipients(fromSel.value, String(toEl ? toEl.value : m.to).split(','), extras); if (ccEl) ccEl.value = recip.cc.join(', '); if (bccEl) bccEl.value = recip.bcc.join(', '); } if (m.ratingSend && m.htmlNoSig) box.innerHTML = fromSel.value.toLowerCase() === 'ethan.blake@forcevision.ca' ? m.htmlNoSig + '<p style="font-size:12.5px;color:#666;margin:10px 0 0">Ethan\'s signature is added when it sends.</p>' : body; else if (m.clientEmail) { const fe2 = fromSel.value.toLowerCase(); const baseHtml = body.includes(FV_ETHAN_SIG_HTML) ? body.replace(FV_ETHAN_SIG_HTML, sigHtml()) : body; box.innerHTML = fe2 === ETHAN_EMAIL ? baseHtml.replace(sigHtml(), FV_ETHAN_SIG_HTML) : baseHtml; } };
       }
       wrap.querySelector('[data-rv="send"]').onclick = () => {
         if (!editable) return done(true);
@@ -1921,6 +1948,7 @@ const contactNoQuery = q => { const s = String(q || '').trim().toLowerCase().rep
       m = { ...m, bcc: '' }; // company-only applicant mail: Cc as typed, no Bcc
       // The server applies the same recipient rule again; browser Bcc is display only.
     }
+    if (m.clientEmail) m = swapSigForSender(m, m.from_email || myEmail || '');
     const rv = await reviewEmail(m, c);
     if (!rv) return null;
     let action = m.action || 'email';
@@ -1945,12 +1973,17 @@ const contactNoQuery = q => { const s = String(q || '').trim().toLowerCase().rep
         }
       }
     }
+    if (m.clientEmail && rv && typeof rv === 'object' && rv.fromEmail) m = swapSigForSender(m, rv.fromEmail);
+    if (m.track_opens && m.clientEmail) {
+      const tid = `crm-c${c && c.id ? c.id : 0}-d${x ? x.id : 0}-${new Date().toISOString().replace(/[^0-9]/g, '').slice(0, 14)}`;
+      m = { ...m, tracking_id: tid, html: `${m.html || bodyHtml(m.text || '')}<img src="https://forcevision-box-2.tail5f6771.ts.net:8443/fv-open/t/${tid}.gif" width="1" height="1" alt="" style="display:none">` };
+    }
     let n;
     if (LIVE) {
       if (action === 'email' && !m.from_email && mailboxOk === false) { $('#mailConnect').hidden = false; $('#mb-pass').focus(); toast('Connect your mailbox first'); return null; }
       const label = btn.textContent; btn.disabled = true; btn.textContent = 'Sending…';
       try {
-        const { action: _act, fromLabel: _fromLabel, displayText: _displayText, displayHtml: _displayHtml, ratingSend: _ratingSend, textNoSig: _textNoSig, htmlNoSig: _htmlNoSig, clientEmail: _clientEmail, bcc: _bcc, ...payload } = m;
+        const { action: _act, fromLabel: _fromLabel, displayText: _displayText, displayHtml: _displayHtml, ratingSend: _ratingSend, textNoSig: _textNoSig, htmlNoSig: _htmlNoSig, clientEmail: _clientEmail, bcc: _bcc, track_opens: _trackOpens, ...payload } = m;
         const r = await callFn({ action, deal_id: x ? x.id : null, contact_id: c && c.id ? c.id : null, ...payload });
         if (r.error === 'connect') { mailboxOk = false; $('#mailConnect').hidden = false; $('#mb-pass').focus(); toast(r.message); return null; }
         mailboxOk = true; n = r.note;
@@ -1998,6 +2031,8 @@ const contactNoQuery = q => { const s = String(q || '').trim().toLowerCase().rep
     });
     wireConnect(() => $('#m-subject').focus());
     wireAttach('m');
+    const mFromSel = $('#m-from');
+    if (mFromSel) mFromSel.onchange = () => { const sp = $('#sigPreview'); if (sp) sp.innerHTML = mFromSel.value.toLowerCase() === ETHAN_EMAIL ? FV_ETHAN_SIG_HTML : sigHtml(); };
     $('#sig-rich').addEventListener('paste', e => { const h = e.clipboardData && e.clipboardData.getData('text/html'); if (!h) return; e.preventDefault(); document.execCommand('insertHTML', false, cleanHtml(h)); });
     $('#mSigBtn').onclick = () => { $('#sigBox').hidden = !$('#sigBox').hidden; if (!$('#sigBox').hidden) $('#sig-rich').focus(); };
     $('#sigSave').onclick = async e => {
@@ -2012,7 +2047,8 @@ const contactNoQuery = q => { const s = String(q || '').trim().toLowerCase().rep
     $('#mSend').onclick = async e => {
       const body = $('#m-body').value.replace(/\s+$/, ''), sig = $('#m-usesig').checked;
       const atts = await collectAttachments('m'); if (atts === false) return;
-      const n = await sendEmail(e.target, x, c, { to: $('#m-to').value, cc: $('#m-cc').value, subject: $('#m-subject').value.trim(), text: sig ? `${body}\n\n${sigText()}` : body, html: `${bodyHtml(body)}${sig ? `<br>${sigHtml()}` : ''}`, ...(atts ? { attachments: atts } : {}) });
+      const mFrom = $('#m-from') ? $('#m-from').value : '';
+      const n = await sendEmail(e.target, x, c, { to: $('#m-to').value, cc: $('#m-cc').value, subject: $('#m-subject').value.trim(), text: sig ? `${body}\n\n${sigText()}` : body, html: `${bodyHtml(body)}${sig ? `<br>${sigHtml()}` : ''}`, ...(atts ? { attachments: atts } : {}), ...(mFrom ? { from_email: mFrom } : {}), ...($('#m-track') && $('#m-track').checked ? { track_opens: true } : {}) });
       if (n) { render(); after(); }
     };
   }
