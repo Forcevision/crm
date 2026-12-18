@@ -5,7 +5,7 @@
   const DAY = 86400000;
   // Stage reminders: a deal with no update for this many days in its stage emails its owner (weekdays, 8 AM). Keep in step with STAGE_DAYS in supabase/functions/notify.
   const STAGE_DAYS = { 'New lead': 2, 'Contacted': 4, 'Site visit': 3, 'Proposal sent': 3, 'Negotiation': 5 };
-  const APP_VERSION = '20261217c'; // must match app.js?v= in index.html; used by the self-update check
+  const APP_VERSION = '20261218a'; // must match app.js?v= in index.html; used by the self-update check
   let TEAM = ['Zoltan', 'Motasim', 'Maham'];
   let CO = 'ForceVision', companyId = null, myCompanies = [], members = []; // signed in: the company being viewed and its team
   const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -66,6 +66,18 @@
   const TICKET_KIND_LABEL = { created: 'Email 1 · Ticket created', scheduled: 'Email 2 · Visit scheduled', completed: 'Email 3 · Ticket completed', survey: 'Email 4 · Service survey', review: 'Email 5 · Thank you + Google review' };
   const REVIEWER_EMAIL = 'zoltan@forcevision.ca'; // the only sign-in that can release a ticket email (the notify function enforces it too)
   let tickets = [], ticketEmails = [];
+  // ---------- People (employees, subcontractors, associates) ----------
+  // Separate from client Contacts on purpose: these are the people who do
+  // the work, never sales leads. Demo rows are fictional, like the rest of
+  // the demo data; live rows come from the `people` table (see migration).
+  const PEOPLE_TYPES = ['Employee', 'Subcontractor', 'Associate'];
+  const PEOPLE_AVAIL = ['Available', 'Busy', 'Unavailable'];
+  let peopleTableReady = false, peopleTypeFilter = '', peopleAvailFilter = '';
+  let people = [
+    { id: 1, name: 'Sam Carter (sample)', type: 'Employee', phone: '(555) 010-4001', email: 'sam@forcevision.example', availability: 'Available', availabilityNote: 'Weekdays, days', skills: 'Camera installs, cabling', serviceArea: 'Burlington, Hamilton', log: [{ at: d(-6), text: 'Sample record. Demo only.' }] },
+    { id: 2, name: 'Riley Chen (sample)', type: 'Subcontractor', phone: '(555) 010-4002', email: 'riley@chenworks.example', availability: 'Busy', availabilityNote: 'Booked until next Monday', skills: 'PTZ installs, lifts', serviceArea: 'GTA West', log: [] },
+    { id: 3, name: 'Jordan Blake (sample)', type: 'Associate', phone: '(555) 010-4003', email: 'jordan@blake.example', availability: 'Unavailable', availabilityNote: 'Away until January', skills: 'Network setup', serviceArea: 'Oakville', log: [] },
+  ];
 
   // ---------- Helpers ----------
   const $ = s => document.querySelector(s);
@@ -134,6 +146,10 @@ const contactNoQuery = q => { const s = String(q || '').trim().toLowerCase().rep
   const dealFromDb = r => ({ id: r.id, contactId: r.contact_id, title: r.title, owner: r.owner, site: r.site || '', needs: r.needs || '', value: +r.value || 0, stage: r.stage, nextAction: r.next_action || '', followUp: r.follow_up || '', proposal: r.proposal || '', notes: r.notes || [], createdAt: r.created_at || '', draft: r.draft || undefined, trelloId: r.trello_id || undefined, archived: !!r.archived, wonAt: r.won_at || '', updatedBy: r.updated_by || '', updatedAt: r.updated_at || '', stageSince: r.stage_since || r.updated_at || '' });
   const dealToDb = x => ({ contact_id: x.contactId || null, title: x.title, owner: x.owner, site: x.site, needs: x.needs, value: x.value || 0, stage: x.stage, next_action: x.nextAction, follow_up: x.followUp || null, proposal: x.proposal, notes: x.notes, draft: x.draft || null, trello_id: x.trelloId || null, archived: !!x.archived, won_at: x.stage === 'Won' ? (x.wonAt = x.wonAt || new Date().toISOString()) : (x.wonAt = null), ...(companyId ? { company_id: companyId } : {}) });
   const contactToDb = c => ({ company: c.company, name: c.name, first_name: c.firstName || '', middle_name: c.middleName || '', last_name: c.lastName || '', title: c.title, email: c.email, phone: c.phone, phone_ext: c.phoneExt || '', mobile: c.mobile || '', address: c.address || '', city: c.city || '', province: c.province || '', postal_code: c.postalCode || '', notes: c.notes || '', log: c.log || [], trello_id: c.trelloId || null, is_decision_maker: !!c.decisionMaker, ...(companyId ? { company_id: companyId } : {}) });
+
+  const personFromDb = r => ({ id: r.id, name: r.full_name || '', type: r.person_type || 'Employee', phone: r.phone || '', email: r.email || '', availability: r.availability_status || 'Available', availabilityNote: r.availability_note || '', skills: r.skills || '', serviceArea: r.service_area || '', log: r.log || [], createdAt: r.created_at || '', updatedBy: r.updated_by || '', updatedAt: r.updated_at || '' });
+  const personToDb = p => ({ full_name: p.name, person_type: p.type, phone: p.phone || '', email: p.email || '', availability_status: p.availability, availability_note: p.availabilityNote || '', skills: p.skills || '', service_area: p.serviceArea || '', log: p.log || [], ...(companyId ? { company_id: companyId } : {}) });
+  function savePerson(p) { if (!LIVE) return Promise.resolve(); p.updatedBy = myEmail; p.updatedAt = new Date().toISOString(); return sb.from('people').update(personToDb(p)).eq('id', p.id).then(({ error }) => error && failed(error)); }
   async function currentSession() { if (!sb) return null; try { const { data } = await sb.auth.getSession(); return data.session || null; } catch (e) { return null; } }
   async function refreshSessionQuiet() { if (!sb) return; try { await sb.auth.refreshSession(); } catch (e) { /* keep going; the caller retries */ } }
   async function loadAllOnce() {
@@ -157,6 +173,12 @@ const contactNoQuery = q => { const s = String(q || '').trim().toLowerCase().rep
     invSettings = st.data ? settingsFromDb(st.data) : { ...INV_DEFAULTS };
     tickets = tk.error ? [] : (tk.data || []).map(ticketFromDb);
     ticketEmails = te.error || !te.data ? [] : te.data.map(ticketEmailFromDb);
+    // People ride along tolerantly, exactly like service tickets: if the
+    // people migration has not run yet the query errors and the section
+    // simply explains that, instead of breaking the whole CRM load.
+    const pp = await sb.from('people').select('*').eq('company_id', companyId).order('full_name');
+    peopleTableReady = !pp.error;
+    people = pp.error ? [] : (pp.data || []).map(personFromDb);
   }
   const ticketFromDb = r => ({ id: r.id, contactId: r.contact_id, subject: r.subject || '', covers: r.covers || '', details: r.details || '', stage: r.stage, technician: r.technician || '', visitDay: r.visit_day || '', activityId: r.activity_id || null, completedAt: r.completed_at || '', surveyDueAt: r.survey_due_at || '', surveyPreparedAt: r.survey_prepared_at || '', ratingId: r.rating_id || null, surveyRating: r.survey_rating ?? null, createdAt: r.created_at || '', updatedAt: r.updated_at || '' });
   const ticketToDb = t => ({ contact_id: t.contactId || null, subject: t.subject, covers: t.covers, details: t.details, stage: t.stage, technician: t.technician || '', visit_day: t.visitDay || null, activity_id: t.activityId || null, completed_at: t.completedAt || null, survey_due_at: t.surveyDueAt || null, survey_prepared_at: t.surveyPreparedAt || null, rating_id: t.ratingId || null, survey_rating: t.surveyRating ?? null, ...(companyId ? { company_id: companyId } : {}) });
@@ -818,6 +840,105 @@ const contactNoQuery = q => { const s = String(q || '').trim().toLowerCase().rep
     };
   }
 
+
+  // ---------- People ----------
+  const availPill = a => `<span class="pill ${a === 'Available' ? 'green' : a === 'Busy' ? 'amber' : 'red'}">${esc(a)}</span>`;
+  const personMatches = p => !query || [p.name, p.type, p.email, p.phone, p.skills, p.serviceArea, p.availability, p.availabilityNote].join(' ').toLowerCase().includes(query);
+  function renderPeople() {
+    if (LIVE && !dataReady) { $('#view').innerHTML = '<p class="empty">Loading people...</p>'; return; }
+    const list = people.filter(p => personMatches(p) && (!peopleTypeFilter || p.type === peopleTypeFilter) && (!peopleAvailFilter || p.availability === peopleAvailFilter));
+    const counts = t => people.filter(p => p.type === t).length;
+    $('#view').innerHTML = `
+      <div class="toolbar"><p>${list.length} of ${people.length} people · ${counts('Employee')} employee${counts('Employee') === 1 ? '' : 's'} · ${counts('Subcontractor')} subcontractor${counts('Subcontractor') === 1 ? '' : 's'} · ${counts('Associate')} associate${counts('Associate') === 1 ? '' : 's'}</p>
+      <div class="toolbar-actions"><button class="secondary" id="newPerson" ${LIVE && !peopleTableReady ? 'disabled' : ''}>+ New person</button></div></div>
+      ${LIVE && !peopleTableReady ? '<p class="import-note">The People table is not live yet. This section is ready, but names cannot be saved until the database step is done and proven.</p>' : ''}
+      <div class="toolbar"><div class="toolbar-actions">
+        <label>Type <select id="pTypeFilter"><option value="">All types</option>${PEOPLE_TYPES.map(t => `<option ${t === peopleTypeFilter ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+        <label>Availability <select id="pAvailFilter"><option value="">Any availability</option>${PEOPLE_AVAIL.map(t => `<option ${t === peopleAvailFilter ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+      </div></div>
+      <div class="table-wrap"><table class="contacts-table"><thead><tr><th>Name</th><th>Type</th><th>Availability</th><th class="hide-sm">Phone</th><th class="hide-sm">Skills</th><th class="hide-sm">Service area</th></tr></thead>
+      <tbody>${list.map(p => `<tr data-person="${p.id}"><td><b>${esc(p.name)}</b></td><td>${esc(p.type)}</td><td>${availPill(p.availability)}${p.availabilityNote ? `<div class="row-sub">${esc(p.availabilityNote)}</div>` : ''}</td><td class="hide-sm num">${esc(fmtPhone(p.phone || ''))}</td><td class="hide-sm">${esc(p.skills)}</td><td class="hide-sm">${esc(p.serviceArea)}</td></tr>`).join('') || `<tr><td colspan="6" class="empty">${people.length ? 'No people match. Clear the search or filters.' : 'No people yet. Add the first employee, subcontractor or associate.'}</td></tr>`}</tbody></table></div>
+      <p class="import-note">People are the team who do the work. They are kept separate from client Contacts, and nothing here is a sales lead.</p>`;
+    const nb = $('#newPerson'); if (nb) nb.onclick = () => openPerson(null);
+    $('#pTypeFilter').onchange = e => { peopleTypeFilter = e.target.value; render(); };
+    $('#pAvailFilter').onchange = e => { peopleAvailFilter = e.target.value; render(); };
+    document.querySelectorAll('#view [data-person]').forEach(row => row.onclick = () => openPerson(+row.dataset.person));
+  }
+
+  function openPerson(id) {
+    const isNew = id == null;
+    const p = isNew ? { name: '', type: 'Employee', phone: '', email: '', availability: 'Available', availabilityNote: '', skills: '', serviceArea: '', log: [] } : people.find(k => k.id === id);
+    if (!p) return;
+    p.log = p.log || [];
+    openDrawer(isNew ? 'New person' : p.name, `
+      <form id="personForm" class="fields">
+        <div class="field full"><label for="p-name">Full name</label><input id="p-name" name="name" required value="${esc(p.name)}"></div>
+        <div class="field"><label for="p-type">Type</label><select id="p-type" name="type">${PEOPLE_TYPES.map(t => `<option ${t === p.type ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+        <div class="field"><label for="p-avail">Availability</label><select id="p-avail" name="availability">${PEOPLE_AVAIL.map(t => `<option ${t === p.availability ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+        <div class="field full"><label for="p-availnote">Availability note</label><input id="p-availnote" name="availabilityNote" value="${esc(p.availabilityNote)}" placeholder="e.g. Weekdays, days only · Booked until Monday"></div>
+        <div class="field"><label for="p-phone">Phone</label><input id="p-phone" name="phone" type="tel" value="${esc(fmtPhone(p.phone || ''))}"></div>
+        <div class="field"><label for="p-email">Email</label><input id="p-email" name="email" type="email" value="${esc(p.email)}"></div>
+        <div class="field full"><label for="p-skills">Skills</label><input id="p-skills" name="skills" value="${esc(p.skills)}" placeholder="e.g. Camera installs, cabling, PTZ, network setup"></div>
+        <div class="field full"><label for="p-area">Service area</label><input id="p-area" name="serviceArea" value="${esc(p.serviceArea)}" placeholder="e.g. Burlington, Hamilton, GTA West"></div>
+      </form>
+      <div class="actions"><button class="primary" id="savePerson">${isNew ? 'Add person' : 'Save changes'}</button></div>
+      ${isNew ? '' : `
+      <h3>Email</h3>
+      ${p.email ? `<div class="fields">
+        <div class="field full"><label for="pm-subject">Subject</label><input id="pm-subject"></div>
+        <div class="field full"><label for="pm-body">Message</label><textarea id="pm-body" style="min-height:160px">${esc(`Hi ${esc((p.name || '').split(' ')[0])},\n\n\n\nThank you,\n`)}</textarea></div>
+        <div class="field full"><label class="inline-check"><input type="checkbox" id="pm-usesig" checked> Add my signature</label><div class="sig-preview">${sigHtml()}</div></div>
+      </div>
+      <div class="actions"><button class="primary" id="pmSend">Review and send email</button></div>
+      <p class="draft-meta">Goes from your ForceVision mailbox through the CRM, with Zoltan copied, and is saved on this timeline. Nothing sends until the review step.</p>` : '<p class="draft-meta">No email address on this record yet.</p>'}
+      <h3>Text</h3>
+      ${p.phone ? `<div class="fields"><div class="field full"><label for="pt-body">Text message</label><textarea id="pt-body" style="min-height:90px"></textarea></div></div>
+      <div class="actions"><button class="primary" id="ptSend">Review and send text</button></div>
+      <p class="draft-meta">${LIVE ? 'Text sending is not connected in the CRM yet, so this will not send or log a text as sent. Email above is the tracked route today.' : 'Demo: the text is only added to this timeline, nothing is really sent.'}</p>` : '<p class="draft-meta">No phone number on this record yet.</p>'}
+      <h3>Timeline</h3>${noteList(p.log)}
+      <div class="note-add"><input id="pNoteText" placeholder="Add a note" aria-label="Add a note"><button class="secondary" id="pAddNote">Add</button></div>`}
+    `);
+    $('#personForm').addEventListener('submit', e => e.preventDefault());
+    $('#savePerson').onclick = async e => {
+      const f = new FormData($('#personForm'));
+      const v = { name: String(f.get('name') || '').trim(), type: String(f.get('type') || 'Employee'), availability: String(f.get('availability') || 'Available'), availabilityNote: String(f.get('availabilityNote') || '').trim(), phone: fmtPhone(String(f.get('phone') || '')), email: String(f.get('email') || '').trim(), skills: String(f.get('skills') || '').trim(), serviceArea: String(f.get('serviceArea') || '').trim() };
+      if (!v.name) { $('#p-name').focus(); toast('Add the person\u2019s name'); return; }
+      if (v.email && !emailOk(v.email)) { $('#p-email').focus(); toast('That email does not look complete'); return; }
+      if (v.phone && !phoneOk(v.phone) && !(await askConfirm('The phone number is not a complete 10-digit number. Save it anyway?'))) return;
+      if (isNew) {
+        const np = { ...v, log: [] }; note(np, 'Person added', null, 'log');
+        if (LIVE) {
+          if (!peopleTableReady) { toast('People is not live yet. Nothing was saved.'); return; }
+          e.target.disabled = true;
+          try { [np.id] = await insertRows('people', [personToDb(np)]); } catch (err) { e.target.disabled = false; return failed(err); }
+        } else np.id = ++uid;
+        people.push(np); toast('Person added');
+      } else { Object.assign(p, v); await savePerson(p); toast('Saved'); }
+      closeDrawer(); render();
+    };
+    if (isNew) return;
+    const addP = () => { const t = $('#pNoteText').value.trim(); if (!t) return; note(p, t, null, 'log'); savePerson(p); openPerson(p.id); };
+    $('#pAddNote').onclick = addP;
+    $('#pNoteText').onkeydown = e => { if (e.key === 'Enter') addP(); };
+    const sendBtn = $('#pmSend');
+    if (sendBtn) sendBtn.onclick = async e => {
+      const body = $('#pm-body').value.replace(/\s+$/, ''), sig = $('#pm-usesig').checked;
+      const cc = (myEmail || '').toLowerCase() === 'zoltan@forcevision.ca' || p.email.toLowerCase() === 'zoltan@forcevision.ca' ? '' : 'zoltan@forcevision.ca';
+      const n = await sendEmail(e.target, null, null, { to: p.email, cc, subject: $('#pm-subject').value.trim(), text: sig ? `${body}\n\n${sigText()}` : body, html: `${bodyHtml(body)}${sig ? `<br>${sigHtml()}` : ''}`, ...(LIVE ? { company_id: companyId } : {}) });
+      if (!n) return;
+      p.log.push(n); await savePerson(p); toast('Email saved on this timeline'); openPerson(p.id); render();
+    };
+    const textBtn = $('#ptSend');
+    if (textBtn) textBtn.onclick = async e => {
+      const text = $('#pt-body').value.trim();
+      if (!text) { $('#pt-body').focus(); toast('Write the text first'); return; }
+      if (LIVE) { toast('Text is not connected in the CRM yet. Nothing was sent.'); return; }
+      if (!(await askConfirm(`Demo only: add this text to ${p.name}\u2019s timeline as if sent? Nothing is really sent.`))) return;
+      const n = { at: stamp(), kind: 'text', text: `Text sent to ${p.phone}: \u201C${text}\u201D`, to: [p.phone], body: text, ...(me ? { by: me } : {}) };
+      p.log.push(n); toast('Demo: added to the timeline, not really sent'); openPerson(p.id); render();
+    };
+  }
+
   function renderReports() {
     const live = deals.filter(x => !x.archived);
     const open = live.filter(x => OPEN.includes(x.stage));
@@ -853,8 +974,8 @@ const contactNoQuery = q => { const s = String(q || '').trim().toLowerCase().rep
   function render() {
     document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('active', b.dataset.view === view));
     { const mb = $('#navMore'); const main = document.querySelector(`.nav button[data-view="${view}"]`); if (mb) mb.classList.toggle('active', !!main && !main.hasAttribute('data-main')); }
-    $('#viewTitle').textContent = { today: 'Today', pipeline: 'Pipeline', contacts: 'Contacts', applicants: 'Applicants', assistant: 'Sales Assistant', reports: 'Reports', calendar: 'Calendar', invoices: 'Invoices', alertforms: 'Alert Forms', startupforms: 'Start-Up Forms', ratings: 'Ratings', daily: 'Daily Report' }[view];
-    ({ today: renderToday, pipeline: renderPipeline, contacts: renderContacts, applicants: renderApplicants, assistant: renderAssistant, reports: renderReports, calendar: renderCalendar, invoices: renderInvoices, alertforms: renderAlertForms, startupforms: renderStartUpForms, ratings: renderRatings, daily: renderDaily })[view]();
+    $('#viewTitle').textContent = { today: 'Today', pipeline: 'Pipeline', contacts: 'Contacts', people: 'People', applicants: 'Applicants', assistant: 'Sales Assistant', reports: 'Reports', calendar: 'Calendar', invoices: 'Invoices', alertforms: 'Alert Forms', startupforms: 'Start-Up Forms', ratings: 'Ratings', daily: 'Daily Report' }[view];
+    ({ today: renderToday, pipeline: renderPipeline, contacts: renderContacts, people: renderPeople, applicants: renderApplicants, assistant: renderAssistant, reports: renderReports, calendar: renderCalendar, invoices: renderInvoices, alertforms: renderAlertForms, startupforms: renderStartUpForms, ratings: renderRatings, daily: renderDaily })[view]();
   }
 
   // ---------- Alert setup forms ----------
