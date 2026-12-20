@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Woodbine Centre: Mall Site Questionnaire</title><style>
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,'Segoe UI',Roboto,Arial,sans-serif;background:#f4f6f8;color:#1c2733}
+header{background:#fff;border-bottom:3px solid #F48915;padding:14px 18px;display:flex;align-items:center;gap:14px}
+header img{height:44px;width:auto}
+header h1{font-size:19px;margin:0}
+main{max-width:760px;margin:0 auto;padding:18px 14px 40px}
+.intro{background:#fff;border:1px solid #dfe5ea;border-radius:12px;padding:14px 16px;margin-bottom:14px;font-size:15px;line-height:1.5}
+section{background:#fff;border:1px solid #dfe5ea;border-radius:12px;padding:16px;margin-bottom:14px}
+section h2{margin:0 0 6px;font-size:17px}
+.help{color:#5a6b7a;font-size:14px;margin:0 0 10px;line-height:1.45}
+.field{margin:14px 0}
+label.q{display:block;font-weight:600;font-size:15px;margin-bottom:8px;line-height:1.4}
+input[type=text],textarea{width:100%;padding:12px;border:1.5px solid #b9c4cd;border-radius:10px;font-size:16px;background:#fff}
+textarea{min-height:74px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{border:1.5px solid #b9c4cd;background:#fff;border-radius:999px;padding:11px 16px;font-size:15px;cursor:pointer;min-height:48px}
+.chip.on{background:#F48915;border-color:#F48915;color:#fff;font-weight:600}
+.chip .rank{background:#1c2733;color:#fff;border-radius:50%;display:inline-block;width:20px;height:20px;line-height:20px;text-align:center;font-size:12px;margin-right:6px}
+.presets{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}
+.preset{border:1.5px dashed #b9c4cd;background:#fbfcfd;border-radius:999px;padding:9px 14px;font-size:14px;cursor:pointer;min-height:44px}
+.stepper{display:flex;align-items:center;gap:14px}
+.stepper button{width:56px;height:56px;border-radius:50%;border:1.5px solid #F48915;background:#fff;color:#F48915;font-size:28px;cursor:pointer}
+.stepper .val{font-size:22px;font-weight:700;min-width:110px;text-align:center}
+.dayrow{display:flex;align-items:center;gap:10px;margin:10px 0}
+.dayrow .day{width:96px;font-weight:600;font-size:14px}
+.dayrow input{flex:1}
+.act{border:1px solid #dfe5ea;border-radius:10px;padding:10px 12px;margin:10px 0}
+.act .detail{display:none;margin-top:10px}
+.act.open .detail{display:block}
+.act .detail label{font-weight:600;font-size:14px;display:block;margin:10px 0 6px}
+.cam{border:1px solid #dfe5ea;border-radius:10px;padding:10px 12px;margin:10px 0}
+.cam .cname{font-weight:700;margin-bottom:8px}
+.cam input{display:none;margin-top:8px}
+.cam.own input{display:block}
+#send{width:100%;background:#F48915;color:#fff;border:none;border-radius:12px;padding:18px;font-size:19px;font-weight:700;cursor:pointer;min-height:60px}
+#msg{margin-top:14px;font-size:15px;line-height:1.5}
+.err{color:#b3261e}.ok{color:#146c2e}
+</style></head>
+<body>
+<header><img src="logo-master.png" alt="ForceVision"><h1>Woodbine Centre: Mall Site Questionnaire</h1></header>
+<main><div class="intro">Thank you for filling this in. Tap your answers where you can; type only where it asks for a name, a phone number, or something only you know. Leave anything blank that you are not sure about. When you are done, tap Finish and send at the bottom. Your answers go straight to ForceVision.</div><div id="form"></div>
+<button id="send">Finish and send</button><div id="msg"></div></main>
+<script>
+const DEF = {"form": "mall_site_questionnaire", "version": 2, "title": "Woodbine Centre: Mall Site Questionnaire", "intro": "Thank you for filling this in. Tap your answers where you can; type only where it asks for a name, a phone number, or something only you know. Leave anything blank that you are not sure about. When you are done, tap Finish and send at the bottom. Your answers go straight to ForceVision.", "sections": [{"key": "who", "title": "Who is filling this in", "help": "So we know whose answers these are. Jeff, you can also forward this link to your security team and they can fill it in the same way.", "fields": [{"key": "filled_by_name", "type": "short_text", "label": "Your name", "required": true}, {"key": "filled_by_role", "type": "single", "label": "Your role", "options": ["Manager", "Security supervisor", "Security guard", "Other"]}]}, {"key": "property", "title": "About the property", "fields": [{"key": "property_name", "type": "short_text", "label": "Property name"}, {"key": "property_address", "type": "short_text", "label": "Property address"}, {"key": "filled_for", "type": "short_text", "label": "Who are you filling this in for, if not yourself (name and company)"}, {"key": "property_more", "type": "textarea", "label": "Anything else about this? Write it here (optional)"}]}, {"key": "hours", "title": "Mall hours", "help": "Tap a ready-made answer, or type your own. Leave a day blank if you are not sure.", "fields": [{"key": "hours", "type": "hours", "label": "Mall hours", "days": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"], "presets": ["9:00 AM to 9:00 PM", "10:00 AM to 9:00 PM", "10:00 AM to 6:00 PM", "Closed"]}, {"key": "after_hours", "type": "short_text", "label": "After the mall closes, when is the property fully empty? (for example: two hours after closing)", "presets": ["About 1 hour after closing", "About 2 hours after closing", "About 3 hours after closing", "People are here all night"]}, {"key": "holiday_hours", "type": "short_text", "label": "Holiday hours, if they are different", "presets": ["Same as Sunday", "Closed on holidays", "Shorter hours on holidays"]}, {"key": "hours_more", "type": "textarea", "label": "Anything else about this? Write it here (optional)"}]}, {"key": "trouble", "title": "Trouble spots", "help": "Tap up to five, in the order they matter most. First tap is number 1.", "fields": [{"key": "trouble_spots", "type": "ranked_multi", "label": "Where do problems happen most?", "max": 5, "options": ["Parking lots", "Main entrance", "Other entrances", "Loading dock and service doors", "Food court", "Washrooms and hallways", "Stairwells", "Back corridors", "Roof access", "Garbage and compactor area", "Bus stop and taxi area"]}, {"key": "trouble_detail", "type": "textarea", "label": "Anything we should know about those places? (optional)"}, {"key": "trouble_more", "type": "textarea", "label": "Anything else about this? Write it here (optional)"}]}, {"key": "restricted", "title": "Places nobody should be", "fields": [{"key": "restricted_places", "type": "multi", "label": "Tap every place where nobody should ever be without permission", "options": ["Roof and roof access", "Electrical rooms", "Mechanical rooms", "Loading dock after hours", "Service corridors", "Office areas", "Fenced compound", "Any place after closing"]}, {"key": "restricted_other", "type": "short_text", "label": "Any other place like that? (optional)"}, {"key": "restricted_more", "type": "textarea", "label": "Anything else about this? Write it here (optional)"}]}, {"key": "activity", "title": "Normal activity", "help": "Tap what happens at the mall. Each one opens two quick questions: who does it, and when does it usually happen. Tap Not sure if you do not know; that is a fine answer.", "fields": [{"key": "normal_activity", "type": "activity_details", "label": "What normally happens here?", "items": [{"key": "cleaners", "label": "Cleaners"}, {"key": "deliveries", "label": "Deliveries"}, {"key": "guard_patrols", "label": "Guard patrols"}, {"key": "waste", "label": "Waste and recycling pickup"}, {"key": "snow", "label": "Snow clearing and lot maintenance"}, {"key": "early_late_staff", "label": "Staff who arrive early or stay late"}], "when_options": ["Overnight", "Early morning", "While the mall is open", "After closing", "It changes", "Not sure"]}, {"key": "activity_other", "type": "short_text", "label": "Any other regular activity? (optional)"}, {"key": "activity_more", "type": "textarea", "label": "Anything else about this? Write it here (optional)"}]}, {"key": "alerts", "title": "Who gets the alerts", "help": "Names and phone numbers have to be typed. Everything else, just tap.", "fields": [{"key": "guard_name", "type": "short_text", "label": "Guard on site: name"}, {"key": "guard_mobile", "type": "short_text", "label": "Guard on site: mobile number for alerts"}, {"key": "guard_hours", "type": "short_text", "label": "Guard hours", "presets": ["24 hours a day, 7 days a week", "Nights only", "Mall hours only"]}, {"key": "supervisor_name", "type": "short_text", "label": "Supervisor or manager: name"}, {"key": "supervisor_mobile", "type": "short_text", "label": "Supervisor or manager: mobile number"}, {"key": "supervisor_when", "type": "single", "label": "When should the supervisor also get the alert?", "options": ["Right away, with the guard", "Only if the guard does not answer", "Only for serious situations"]}, {"key": "third_name", "type": "short_text", "label": "Third person (optional): name"}, {"key": "third_mobile", "type": "short_text", "label": "Third person (optional): mobile number"}, {"key": "third_when", "type": "single", "label": "When should the third person get the alert?", "options": ["Right away, with the guard", "Only if the guard does not answer", "Only for serious situations"]}, {"key": "training_leads", "type": "textarea", "label": "For the first training days, who should we work with on site? Names and roles."}, {"key": "privacy_contact", "type": "short_text", "label": "Who is the contact for privacy questions? Name, and email or phone."}, {"key": "alerts_more", "type": "textarea", "label": "Anything else about this? Write it here (optional)"}]}, {"key": "report", "title": "The morning report", "fields": [{"key": "report_to_1", "type": "short_text", "label": "Report goes to: name and email 1"}, {"key": "report_to_2", "type": "short_text", "label": "Report goes to: name and email 2 (optional)"}, {"key": "report_to_3", "type": "short_text", "label": "Report goes to: name and email 3 (optional)"}, {"key": "report_time", "type": "single", "label": "What time should the report arrive?", "options": ["6:00 AM", "7:00 AM", "8:00 AM", "9:00 AM"]}, {"key": "portal_login", "type": "short_text", "label": "Who gets the login to watch the clips? Name and email."}, {"key": "report_more", "type": "textarea", "label": "Anything else about this? Write it here (optional)"}]}, {"key": "times", "title": "Agreed times and sizes", "help": "Tap the answer that fits. These can change later.", "fields": [{"key": "loitering_minutes", "type": "stepper", "label": "A person stays in one place too long after closing: how many minutes before it counts?", "min": 5, "max": 60, "step": 5, "unit": "minutes", "default": 15}, {"key": "vehicle_minutes", "type": "stepper", "label": "A vehicle stays parked in a no-stay area: how many minutes before it counts?", "min": 5, "max": 120, "step": 5, "unit": "minutes", "default": 30}, {"key": "crowd_count", "type": "stepper", "label": "A crowd: how many people together counts as a crowd?", "min": 3, "max": 30, "step": 1, "unit": "people", "default": 8}, {"key": "crowd_places", "type": "multi", "label": "Where do crowds matter most?", "options": ["Entrances", "Food court", "Parking lots", "Bus stop and taxi area", "Event spaces"]}, {"key": "times_more", "type": "textarea", "label": "Anything else about this? Write it here (optional)"}]}, {"key": "cameras", "title": "Your 8 cameras", "help": "We gave each camera a working name. Tap whether the name is right; if not, type the name you use.", "fields": [{"key": "cameras", "type": "cameras", "label": "The 8 cameras", "cameras": ["East Lot, North End", "East Lot, North Middle", "East Lot, South Middle", "East Lot, South End", "Service Doors, West Side", "South Entrance", "Concourse Entrance (door to be named with you)", "Main Entrance"]}, {"key": "box_place", "type": "short_text", "label": "Where can the equipment box go? A locked room with power and internet is best.", "presets": ["Security office", "Electrical room", "IT room", "Management office"]}, {"key": "cameras_more", "type": "textarea", "label": "Anything else about this? Write it here (optional)"}]}, {"key": "later", "title": "Two things for later", "help": "Interest only. These are not part of the pilot.", "fields": [{"key": "plate_interest", "type": "single", "label": "Licence plate reading later on?", "options": ["Yes, interested", "No", "Not sure"]}, {"key": "counting_interest", "type": "single", "label": "Counting people as they come and go, later on?", "options": ["Yes, interested", "No", "Not sure"]}, {"key": "later_more", "type": "textarea", "label": "Anything else about this? Write it here (optional)"}]}, {"key": "feedback", "title": "Tell us how this form was", "help": "Your answers here go into our shared feedback pool, with feedback from every company that fills this in, so the form keeps getting better.", "fields": [{"key": "feedback_easy", "type": "single", "label": "How easy was this form to fill in?", "options": ["Very easy", "Easy", "Okay", "Hard"]}, {"key": "feedback_hard", "type": "textarea", "label": "What was hard, or confusing? (optional)"}, {"key": "feedback_change", "type": "textarea", "label": "What should we change? (optional)"}]}]};
+const SB_URL = 'https://hpwfkgoduruigsikqtre.supabase.co';
+const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imhwd2ZrZ29kdXJ1aWdzaWtxdHJlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU1NzQwNjcsImV4cCI6MjExMTE1MDA2N30._Is4TD8na5wFMqfnlF92nGA_pH45J313pPkXtcSGW-o';
+const token = new URLSearchParams(location.search).get('t') || '';
+const answers = {};
+function el(tag, cls, text){ const e=document.createElement(tag); if(cls)e.className=cls; if(text!=null)e.textContent=text; return e; }
+function chipGroup(container, options, single, initial){
+  const state = new Set(initial||[]);
+  options.forEach(opt=>{
+    const b = el('button','chip',opt); b.type='button';
+    if(state.has(opt)) b.classList.add('on');
+    b.onclick = ()=>{ if(single){ state.clear(); container.querySelectorAll('.chip').forEach(c=>c.classList.remove('on')); }
+      if(b.classList.contains('on')){ b.classList.remove('on'); state.delete(opt); } else { b.classList.add('on'); state.add(opt); }
+      container._get = ()=> single ? ([...state][0]||'') : [...state]; };
+    container.appendChild(b);
+  });
+  container._get = ()=> single ? ([...state][0]||'') : [...state];
+  return container;
+}
+function rankedGroup(container, options, max){
+  const order = [];
+  options.forEach(opt=>{
+    const b = el('button','chip'); b.type='button'; b.textContent = opt;
+    b.onclick = ()=>{ const i = order.indexOf(opt);
+      if(i>=0){ order.splice(i,1); } else { if(order.length>=max){ alert('You picked '+max+' already. Tap one off to change it.'); return; } order.push(opt); }
+      container.querySelectorAll('.chip').forEach(c=>{ const t=c.textContent.replace(/^\d+/,'').trim(); const j=order.indexOf(t); c.classList.toggle('on', j>=0); c.querySelector('.rank')?.remove(); if(j>=0){ const r=el('span','rank',String(j+1)); c.prepend(r);} });
+      container._get = ()=> [...order]; };
+    container.appendChild(b);
+  });
+  container._get = ()=> [...order];
+  return container;
+}
+function buildField(f, wrap){
+  const box = el('div','field');
+  if(f.type==='activity_details' || f.type==='hours' || f.type==='cameras'){ /* label added by builders */ }
+  else { const l = el('label','q',f.label); box.appendChild(l); }
+  if(f.type==='short_text'){
+    if(f.presets){ const p = el('div','presets'); f.presets.forEach(pr=>{ const b=el('button','preset',pr); b.type='button'; b.onclick=()=>{ inp.value=pr; }; p.appendChild(b); }); box.appendChild(p); }
+    var inp = el('input'); inp.type='text'; if(f.required) inp.required=true; box.appendChild(inp);
+    answers[f.key] = ()=> inp.value.trim();
+  } else if(f.type==='textarea'){
+    const t = el('textarea'); box.appendChild(t); answers[f.key] = ()=> t.value.trim();
+  } else if(f.type==='single' || f.type==='multi'){
+    const c = el('div','chips'); chipGroup(c, f.options, f.type==='single'); box.appendChild(c); answers[f.key] = ()=> c._get();
+  } else if(f.type==='ranked_multi'){
+    const c = el('div','chips'); rankedGroup(c, f.options, f.max||5); box.appendChild(c); answers[f.key] = ()=> c._get();
+  } else if(f.type==='stepper'){
+    const row = el('div','stepper'); const minus=el('button',null,'-'); minus.type='button'; const plus=el('button',null,'+'); plus.type='button';
+    const val = el('div','val'); let v = f.default||f.min; const show=()=>{ val.textContent = v+' '+f.unit; }; show();
+    minus.onclick=()=>{ v=Math.max(f.min, v-f.step); show(); }; plus.onclick=()=>{ v=Math.min(f.max, v+f.step); show(); };
+    row.appendChild(minus); row.appendChild(val); row.appendChild(plus); box.appendChild(row);
+    answers[f.key] = ()=> v;
+  } else if(f.type==='hours'){
+    f.days.forEach(d=>{ const row=el('div','dayrow'); row.appendChild(el('div','day',d));
+      const inp=el('input'); inp.type='text'; inp.placeholder='Tap a ready answer below, or type';
+      row.appendChild(inp); box.appendChild(row);
+      const p=el('div','presets'); f.presets.forEach(pr=>{ const b=el('button','preset',pr); b.type='button'; b.onclick=()=>{ inp.value=pr; }; p.appendChild(b); }); box.appendChild(p);
+      answers[f.key+'_'+d.toLowerCase()] = ()=> inp.value.trim(); });
+  } else if(f.type==='activity_details'){
+    const store = {};
+    f.items.forEach(it=>{ const a=el('div','act');
+      const head=el('button','chip',it.label); head.type='button';
+      const det=el('div','detail');
+      det.appendChild(el('label',null,'Who does it? Company or person name'));
+      const who=el('input'); who.type='text'; det.appendChild(who);
+      det.appendChild(el('label',null,'When does it usually happen?'));
+      const when=el('div','chips'); chipGroup(when, f.when_options, true); det.appendChild(when);
+      head.onclick=()=>{ a.classList.toggle('open'); head.classList.toggle('on'); };
+      a.appendChild(head); a.appendChild(det); box.appendChild(a);
+      store[it.key] = ()=> a.classList.contains('open') ? {happens:true, who:who.value.trim(), when:when._get()} : {happens:false};
+    });
+    answers[f.key] = ()=> { const o={}; for(const k in store) o[k]=store[k](); return o; };
+  } else if(f.type==='cameras'){
+    const store = {};
+    f.cameras.forEach(name=>{ const c=el('div','cam'); c.appendChild(el('div','cname',name));
+      const g=el('div','chips'); const own=el('input'); own.type='text'; own.placeholder='Type the name you use';
+      const b1=el('button','chip on','The name is right'); b1.type='button'; const b2=el('button','chip','We use a different name'); b2.type='button';
+      let mode='right';
+      b1.onclick=()=>{ mode='right'; b1.classList.add('on'); b2.classList.remove('on'); c.classList.remove('own'); };
+      b2.onclick=()=>{ mode='own'; b2.classList.add('on'); b1.classList.remove('on'); c.classList.add('own'); own.focus(); };
+      g.appendChild(b1); g.appendChild(b2); c.appendChild(g); c.appendChild(own); box.appendChild(c);
+      store[name] = ()=> mode==='right' ? {working_name:name, name_is_right:true} : {working_name:name, name_is_right:false, their_name:own.value.trim()};
+    });
+    answers[f.key] = ()=> { const o={}; for(const k in store) o[k]=store[k](); return o; };
+  }
+  wrap.appendChild(box);
+}
+const main = document.getElementById('form');
+DEF.sections.forEach(s=>{ const sec=el('section'); sec.appendChild(el('h2',null,s.title)); if(s.help) sec.appendChild(el('p','help',s.help));
+  s.fields.forEach(f=> buildField(f, sec)); main.appendChild(sec); });
+document.getElementById('send').onclick = async ()=>{
+  const msg = document.getElementById('msg'); msg.className=''; msg.textContent='';
+  const name = (answers['filled_by_name'] ? answers['filled_by_name']() : '');
+  if(!name){ msg.className='err'; msg.textContent='Please put your name at the top, so we know whose answers these are.'; window.scrollTo(0,0); return; }
+  const out = {}; for(const k in answers){ const v = answers[k](); if(v!=='' && !(Array.isArray(v)&&!v.length)) out[k]=v; }
+  const btn = document.getElementById('send'); btn.disabled = true; btn.textContent = 'Sending...';
+  try{
+    const r = await fetch(SB_URL+'/rest/v1/mall_site_questionnaire_submissions', {method:'POST',
+      headers:{apikey:SB_KEY, Authorization:'Bearer '+SB_KEY, 'Content-Type':'application/json', Prefer:'return=minimal'},
+      body: JSON.stringify({access_token: token, form_version: DEF.version, filled_by_name: name,
+        filled_by_role: out['filled_by_role']||'', answers: out})});
+    if(!r.ok) throw new Error('send failed '+r.status);
+    const fb = {}; if(out['feedback_easy']) fb.rating = out['feedback_easy'];
+    if(out['feedback_hard']) fb.what_was_hard = out['feedback_hard'];
+    if(out['feedback_change']) fb.what_to_change = out['feedback_change'];
+    if(Object.keys(fb).length){ fb.access_token = token; fb.form_version = DEF.version;
+      await fetch(SB_URL+'/rest/v1/mall_form_feedback', {method:'POST',
+        headers:{apikey:SB_KEY, Authorization:'Bearer '+SB_KEY, 'Content-Type':'application/json', Prefer:'return=minimal'},
+        body: JSON.stringify(fb)}); }
+    document.getElementById('form').style.display='none'; btn.style.display='none';
+    msg.className='ok'; msg.textContent='Thank you. Your answers are in. ForceVision has them now, and we will work from exactly what you sent.';
+  }catch(e){ btn.disabled=false; btn.textContent='Finish and send';
+    msg.className='err'; msg.textContent='That did not go through. Please check your connection and tap Finish and send again. Your answers are still on this page.'; }
+};
+</script></body></html>
