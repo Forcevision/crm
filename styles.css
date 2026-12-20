@@ -417,3 +417,14 @@ button.danger{color:var(--red);border-color:#f6cfc8}
 .drawer-body .note-add{min-width:0}
 .drawer-body .note-add input{flex:1 1 auto;min-width:0}
 .drawer-body input[type=file]{max-width:100%}
+
+/* client-tools tidy 20261219: the forms and links on a client record sit in
+   one group of neat boxes instead of a long loose stack. */
+.ctools{margin-top:6px}
+.ctool{border:1px solid var(--border);border-radius:10px;padding:12px 14px 14px;margin:0 0 12px;background:var(--surface)}
+.ctool h3{margin:0 0 8px}
+.ctool .actions{margin-top:8px}
+
+
+
+
