@@ -397,6 +397,9 @@ button.danger{color:var(--red);border-color:#f6cfc8}
 .cleanup[open] summary h2::before{transform:rotate(90deg)}
 .cleanup-note{margin:0;padding:10px 16px 0;color:var(--muted);font-size:13px}
 .cleanup .row-title,.cleanup .row-sub{white-space:normal;overflow:visible;text-overflow:clip}
+#cAttachList .row{flex-wrap:wrap}
+#cAttachList .row-title,#cAttachList .row-sub{white-space:normal;overflow:visible;text-overflow:clip}
+@media (max-width:640px){#cAttachList .row-main{flex:1 1 100%}#cAttachList .row-meta{width:100%;text-align:left}}
 @media (max-width:640px){.sidebar.more-open .nav .hide-sm{display:inline!important}}
 
 .topbar-title{display:flex;align-items:center;gap:10px;min-width:0}
